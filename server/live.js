@@ -26,8 +26,8 @@ function observation(t){
  return `<div class="observations"><div class="line"><b>执行总耗时 ${elapsed(t.elapsedMs,clockStart(t))}</b><small>含等待与重试</small></div>
  <div class="flex">${links||(t.traceId?'<small>Langfuse · 未确认上报</small>':'<small>Langfuse · 未采集</small>')}</div></div>`
 }
-const labels={running:'执行中',waiting:'等待中',done:'阶段完成',failed:'异常',skipped:'已跳过',completed:'已完成',superseded:'需求修订',unknown:'未采集',evidence:'有历史资料',idle:'未开始'}
-const pal={running:0,waiting:1,done:2,failed:3,skipped:4,completed:2,superseded:4,unknown:5,evidence:0,idle:5}
+const labels={running:'执行中',waiting:'等待中',done:'阶段完成',failed:'异常',skipped:'已跳过',completed:'已完成',superseded:'需求修订',unknown:'未采集',evidence:'有历史资料',idle:'未开始',stale:'待重新确认'}
+const pal={running:0,waiting:1,done:2,failed:3,skipped:4,completed:2,superseded:4,unknown:5,evidence:0,idle:5,stale:1}
 const reasons={approval:'等待授权',requirements:'需求待确认',prototype:'原型待确认',test:'测试未通过',build:'构建异常',timeout:'执行超时',deployment:'部署异常',interrupted:'执行中断',review:'待复核',rejected:'用户未通过',revision:'需求修订',dependency:'依赖不可用'}
 const modes={quick:'快速',standard:'标准',professional:'专业'}
 const docs={prd:'需求文档',prototype:'交互原型',design:'技术方案',report:'阶段报告',review:'评审记录',release:'发布记录',test:'测试报告',notes:'项目记录',spec:'产品规格',code:'编码记录'}
@@ -236,6 +236,7 @@ function stageCard(t,name,i){
  const status=stepStatus(t,i),data=t.stageStats?.[i]
  const card={name,compact:['初始','需求','原型','设计','用例','编码','验证','发布','归档'][i],status,label:statusLabel(status,statsFor(t,i))}
  if(!data)return card
+ if(status==='stale')return {...card,attempt:data.attempt,version:'旧需求 v'+data.requirementVersion}
  const {ms,start}=stageTiming(t,{...data,state:status,stage:i})
  const docs=materials.filter(d=>d.project===t.project&&d.run===t.run&&d.device===t.device&&d.stage===i&&d.attempt===data.attempt&&d.sync==='verified'&&verified(d)).length
  return {...card,docs,attempt:data.attempt,elapsed:clockValue(ms,start),clockStart:start,
@@ -267,7 +268,7 @@ function bindFilters(){
   const demandHits=matchKeys(demands,'demand',filters),deviceHits=matchKeys(devices,'machine',filters)
   current=all.filter(t=>t.occurred>=lower&&(!filters.state||t.state===filters.state)&&demandHits.has(demandKey(t))&&deviceHits.has(t.device)&&
    [t.project,t.run,t.traceId,t.device,t.previousRun,t.sessionId].join(' ').toLowerCase().includes(filters.query.toLowerCase().trim()))
-  $('filteredRuns').innerHTML=tab?runTable():demandList()
+  $('filteredRuns').innerHTML=tab?recordsPanel():demandList()
  }
  filterBox('demand','需求',demands,filters,applyFilters)
  filterBox('machine','设备',devices,filters,applyFilters)
@@ -307,7 +308,7 @@ const phasebar=(fn,i)=>`<div class="phasebar">${steps.map((s,j)=>`<button class=
 let focusRun,events
 function openRun(index,stage,t=current[index]){viewDemand(t,stage)}
 function stageTiming(t,end){
- if(!end||end.state==='skipped')return {}
+ if(!end||t.clockError||t.missing||end.state==='skipped')return {}
  const live=active(t)&&end.stage===t.stage&&end.state===t.state&&end.occurred===t.occurred
  const ms=end.elapsedMs??(!t.missing&&end.started!=null?end.occurred-end.started:null)
  if(live&&t.asOf>=end.occurred){
@@ -322,7 +323,7 @@ function attemptTiming(rows){
  const started=rows.find(e=>e.state==='running')?.occurred
  const current=end===events.findLast(e=>e.kind==='stage')
  const result=stageTiming(focusRun,{...end,started,stage:current?end.stage:null})
- if(current&&active(focusRun)&&end.state==='waiting'&&focusRun.state==='waiting'&&end.occurred===focusRun.occurred&&end.occurred<=focusRun.asOf){
+ if(current&&!focusRun.clockError&&!focusRun.missing&&active(focusRun)&&end.state==='waiting'&&focusRun.state==='waiting'&&end.occurred===focusRun.occurred&&end.occurred<=focusRun.asOf){
   result.wait=rows[rows.findLastIndex(e=>e.state!=='waiting')+1].occurred
  }
  return result
@@ -333,7 +334,7 @@ function artifactsFor(stage,attempt){
  return [...links.values()]
 }
 function grades(rows){
- if(rows.at(-1)?.state==='superseded')return {}
+
  return {review:rows.findLast(e=>e.reviewerScore!=null),score:rows.findLast(e=>e.quality!=null)}
 }
 function runHistory(){
@@ -345,7 +346,7 @@ function runHistory(){
   visits.at(-1).push(e)
  }
  const name=e=>full[e.stage]+' · 第 '+e.attempt+' 轮'
- const changes={retry:'重试',return:'回退',repeat:'再次执行',revision:'需求修订'}
+ const changes={retry:'重试',return:'回退',repeat:'再次执行',addition:'需求追加',revision:'需求修订'}
  return `<h3 class="spacer">轮次与回退</h3><div class="history">${visits.map((rows,index)=>{
   const e=rows.at(-1),prev=visits[index-1]?.at(-1)
   const change=rows.find(r=>r.fromStage!=null&&r.fromAttempt!=null)
@@ -386,12 +387,13 @@ function overviewBody(){
  const t=focusRun
  const prev=all.find(p=>p.device===t.device&&p.run===t.previousRun&&p.project===t.project)
  return `<div class="detail"><div class="line"><b>${esc(t.project)}</b>${badge(t.state,statsFor(t,t.stage))}</div>${observation(t)}<div class="facts">${[['Session',t.sessionId||'未采集'],['执行编号',t.run],['Langfuse Trace ID',t.traceId||'未采集'],['设备',t.device],['产品类型',t.product?t.product.toUpperCase()+' 端':'未采集'],['研发模式',modes[t.mode]],['本次执行 Token',t.tokens?.toLocaleString('zh-CN')??'未知'],['首次事件',stamp(t.started)],['最近事件',stamp(t.occurred)]].map(([k,v])=>`<div><small>${k}</small>${esc(v)}</div>`).join('')}</div></div>
- ${timeBreakdown()}
+ ${t.clockError?'<p class="missing">事件时间倒退，无法核实本次耗时。</p>':timeBreakdown()}
+ ${qualitySummary(t)}
  ${t.sessionId?`<p><button class="link" onclick="sameSession()">查看同一需求的全部执行（${all.filter(r=>r.sessionId===t.sessionId).length}）</button></p>`:''}
  ${t.previousRun?`<p>上一轮 ${prev?`<button class="link" onclick="previous()">${esc(t.previousRun)}</button>`:esc(t.previousRun)}</p>`:''}
  ${t.missing?`<p class="missing">缺少 ${t.missing} 个序号，等待补报。</p>`:''}
  <div class="line spacer"><h3>阶段耗时</h3><small>各阶段最近一轮</small></div>${full.map((n,i)=>{
- const rows=events.filter(e=>e.kind==='stage'&&e.stage===i),s=rows.at(-1)?.state||stepStatus(t,i)
+ const rows=events.filter(e=>e.kind==='stage'&&e.stage===i),s=stepStatus(t,i)==='stale'?'stale':rows.at(-1)?.state||stepStatus(t,i)
  const {ms,start,at}=attemptTiming(rows.filter(e=>e.attempt===rows.at(-1)?.attempt))
  const total=t.elapsedMs,left=at!=null&&total>0?Math.max(0,Math.min(99,(at-t.started)*100/total)):null
  return `<button class="stage inspect" onclick="phase(${i})"><em>${n}</em><div class="rail">${left!=null&&measured(ms)?`<i style="left:${left}%;width:${Math.min(100-left,Math.max(1,ms*100/total))}%;background:${s==='failed'?'#dc4656':'#02947f'}"></i>`:''}</div>${badge(s,rows.at(-1))}<span class="minor">${elapsed(ms,start)}</span>${I('right')}</button>`
@@ -418,11 +420,18 @@ function phase(i,n){
  const related=materials.filter(d=>d.project===focusRun.project&&d.stage===i&&!d.run&&!links.some(l=>l.url===d.url))
  const proofs=part.filter(e=>e.attempt===n&&e.kind==='evidence')
  const tokens=part.filter(e=>e.attempt===n&&e.tokens!=null).at(-1)?.tokens
+ const item=quality([focusRun]).items.find(a=>a.stage===i&&a.attempt===n)
+ const historical=stepStatus(focusRun,i)==='stale'||n<focusRun.stageStats?.[i]?.attempt
  const {review,score}=grades(rows),versionInfo=versions(latest,score)
  const {ms,start,wait}=attemptTiming(rows)
  show('阶段详情',`<div class="line spacer"><button class="link" onclick="document.getElementById('modal').close()">返回执行详情</button><small>${esc(focusRun.project)}</small></div>${observation(focusRun)}${phasebar('phase',i)}
  <div class="line"><h2>${full[i]}</h2>${badge(latest?.state||(n!=null?'unknown':stepStatus(focusRun,i)),latest)}</div>
  <div class="rounds spacer">${attempts.map(a=>`<button class="${a===n?'chosen':''}" aria-pressed="${a===n}" onclick="phase(${i},${a})">第 ${a} 轮</button>`).join('')}</div>
+ ${historical?'<p class="missing">这是历史产物，当前需求版本需要重新确认。</p>':''}
+ ${latest?.requirementVersion?'<p class="minor">需求 v'+latest.requirementVersion+'</p>':''}
+ ${latest?.releaseVersion?'<p class="minor">私有发布 v'+latest.releaseVersion+'</p>':''}
+ ${item?.decision?'<p class="minor">'+({accepted:'用户已接受',rejected:'用户已拒绝',authorized:'已授权私有发布'}[item.decision])+'</p>':''}
+ ${item&&(item.points||item.changes.length)?scoreTable([item]):''}
  ${!latest?blank(stepStatus(focusRun,i)==='idle'?'本阶段尚未开始':'未采集到本阶段的执行记录'): `<div class="detail"><div class="line"><b>${reason(latest)}</b><span>本轮耗时 ${elapsed(ms,start)}</span></div>${wait!=null?`<small>已等待 ${elapsed(null,wait)}</small>`:''}${latest.revision?'<small>代码版本 '+esc(latest.revision)+'</small>':''}</div>`}
  ${proofs.length?'<h3 class="spacer">历史资料</h3>'+proofs.map(e=>'<div class="log"><time>'+stamp(e.committed)+'</time>项目提交 '+esc(e.revision.slice(0,10))+'</div>').join('')+'<p class="minor">时间来自项目提交，不能据此确认本轮执行结果或耗时。</p>':''}
  ${score||tokens!=null?'<div class="facts"><div><small>阶段质量</small>'+(score?score.quality+' / 100':'未评估')+'</div><div><small>截至此时的累计 Token</small>'+(tokens??'未知')+'</div></div>':''}
@@ -431,7 +440,7 @@ function phase(i,n){
  ${versionInfo?`<p class="minor">${esc(versionInfo)}</p>`:''}
  <h3 class="spacer">阶段产物</h3>${links.map(material).join('')||'<p class="minor">暂无关联产物</p>'}
  ${related.length?'<h3 class="spacer">项目参考资料</h3>'+related.map(material).join(''):''}
- <h3 class="spacer">执行事件</h3>${rows.map(e=>`<div class="log"><time>${stamp(e.occurred)}</time>${reason(e)}${latest.state!=='superseded'&&e.reviewerScore!=null?' · 独立评审 '+e.reviewerScore:''}</div>`).join('')}`)
+ <h3 class="spacer">执行事件</h3>${rows.map(e=>`<div class="log"><time>${stamp(e.occurred)}</time>${reason(e)}${e.reviewerScore!=null?' · 独立评审 '+e.reviewerScore:''}</div>`).join('')}`)
 }
 tab=params().get('view')==='records'?1:params().get('view')==='knowledge'?2:0
 if(history.state?.filters)Object.assign(filters,history.state.filters)

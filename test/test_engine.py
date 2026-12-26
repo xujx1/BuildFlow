@@ -170,6 +170,8 @@ class Acceptance(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, 'different product'):
             self.engine.start('buildflow', GOAL, previous=r, product='b')
         self.assertEqual(self.engine.start('buildflow', GOAL, previous=r)['knowledge'], knowledge)
+        self.assertEqual(self.engine.start('buildflow', GOAL)['previous'], r)
+        self.assertIsNone(self.engine.start('buildflow', GOAL, product='b')['previous'])
 
     def test_scope_approvals_and_tamper(self):
         with self.assertRaises(ValueError):

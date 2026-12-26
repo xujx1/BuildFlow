@@ -73,7 +73,10 @@ class Flow:
                     existing=[json.loads(row[0])['payload'] for row in self.db.execute('SELECT event FROM queue WHERE run=? ORDER BY seq',(run,))]
                     match=[e for e in existing if all(e.get(k)==p[k] for k in ('kind','stage','attempt','doc','version'))]
                     if not match or match[-1].get('sync') not in ('pending','failed'):raise
-            if p['kind'] in ('stage','usage'):p=dict(p,sessionId=self.session_id)
+            if p['kind'] in ('stage','usage','assessment'):p=dict(p,sessionId=self.session_id)
+            if p['kind']=='assessment':
+                from assessment import is_new
+                if not is_new(self.db,run,dict(p,project=self.project)):return False
             if p['kind']=='knowledge':
                 latest=self.latest(run)
                 if not latest or latest['payload']['state']!='completed' or latest['payload'].get('product')!=p['product']:
@@ -100,9 +103,15 @@ class Flow:
             seq=self.db.execute('SELECT coalesce(max(seq),0)+1 FROM queue WHERE run=?',(run,)).fetchone()[0]
             event=dict(skill='buildflow',run=run,seq=seq,occurred=now(),payload=dict(p,project=self.project))
             self.db.execute('INSERT INTO queue(run,seq,event,delivered,observed) VALUES(?,?,?,0,?)',
-                            (run,seq,json.dumps(event),int(not self.metrics or p['kind'] not in ('stage','usage','artifact'))))
+                            (run,seq,json.dumps(event),int(not self.metrics or p['kind'] not in ('stage','usage','artifact','assessment'))))
             if p.get('state')=='completed':self.db.execute('UPDATE sessions SET closed=1 WHERE run=?',(run,))
             return p['tokens'] if turn else True
+    def assess(self,run,data):
+        from assessment import validate
+        self.session(run)
+        fresh=self.append(run,validate(self,run,data))
+        if fresh:self.kick(run)
+        return fresh
     def observe_usage(self,run,usage,turn=None):
         self.session(run)
         pair=[usage.get(k) for k in ['input_tokens','output_tokens']]
@@ -110,7 +119,12 @@ class Flow:
         event=self.latest(run)
         if not event:raise ValueError('No active stage')
         p=event['payload']
-        return self.append(run,dict(kind='usage',stage=p['stage'],attempt=p['attempt']),
+        sample=dict(kind='usage',stage=p['stage'],attempt=p['attempt'],inputTokens=pair[0],outputTokens=pair[1])
+        cost=usage.get('cost_micros')
+        if cost is not None:
+            if type(cost)!=int or not 0<=cost<2**53:raise ValueError('Invalid USD micro-units')
+            sample['costMicros']=cost
+        return self.append(run,sample,
                            (hashlib.sha256((turn or uuid.uuid4().hex).encode()).hexdigest(),sum(pair)))
     def record_knowledge(self,run,attempt,product,summary,url):
         if self.append(run,dict(kind='knowledge',stage=8,attempt=attempt,product=product,summary=summary,url=url)):
@@ -125,11 +139,16 @@ class Flow:
             p['url']=url
         self.append(run,p)
     def stage(self,run,stage,state,attempt=1,tokens=None,reason=None,revision=None,quality=None,checks=None,
-              product=None,skill_version=None,prompt_version=None,rubric_version=None,rubric=None,root_version=None,reviewer_score=None,reviewer_passed=None,reviewer_checks=None,from_stage=None,from_attempt=None,change_code=None):
+              product=None,skill_version=None,prompt_version=None,rubric_version=None,rubric=None,root_version=None,reviewer_score=None,reviewer_passed=None,reviewer_checks=None,from_stage=None,from_attempt=None,change_code=None,decision=None,requirement_version=None,release_version=None):
         mode,category,previous=self.session(run)
         if stage not in range(9) or state not in STATES or attempt<1 or reason and reason not in REASONS:raise ValueError('Invalid stage')
         if tokens is not None and tokens<0 or revision and not re.fullmatch('[0-9a-f]{7,40}',revision):raise ValueError('Invalid evidence')
         p=dict(kind='stage',mode=mode,category=category,stage=stage,state=state,attempt=attempt)
+        if decision is not None:
+            if decision not in ('accepted','rejected','authorized'):raise ValueError('Invalid decision')
+            p['decision']=decision
+        if requirement_version is not None:p['requirementVersion']=requirement_version
+        if release_version is not None:p['releaseVersion']=release_version
         if state=='superseded' and reason!='revision':raise ValueError('Expected revision')
         last=self.latest(run)
         if last and change_code is None:
@@ -143,7 +162,7 @@ class Flow:
                 change_code='return' if stage<src[0] else 'retry' if stage==src[0] else 'repeat'
         if change_code is not None:
             if (type(from_stage)!=int or from_stage not in range(9) or type(from_attempt)!=int or from_attempt<1
-                    or change_code not in ('retry','return','repeat','revision')):raise ValueError('Invalid change')
+                    or change_code not in ('retry','return','repeat','revision','addition')):raise ValueError('Invalid change')
             p.update(fromStage=from_stage,fromAttempt=from_attempt,changeCode=change_code)
         if reviewer_score is not None or reviewer_passed is not None:
             if type(reviewer_score)!=int or not 0<=reviewer_score<=100 or type(reviewer_passed)!=bool:
@@ -171,7 +190,7 @@ class Flow:
             first=self.db.execute("""SELECT min(json_extract(event,'$.occurred')) FROM queue WHERE run=? AND
                 json_extract(event,'$.payload.stage')=? AND json_extract(event,'$.payload.attempt')=?
                 AND json_extract(event,'$.payload.state')='running'""",(run,stage,attempt)).fetchone()[0]
-            if first is not None:p['elapsedMs']=max(0,now()-first)
+            if first is not None and (delta:=now()-first)>=0:p['elapsedMs']=delta
         if tokens is None:tokens=self.db.execute('SELECT sum(tokens) FROM turns WHERE run=?',(run,)).fetchone()[0]
         for k,v in dict(tokens=tokens,quality=quality,checks=checks,reasonCode=reason,previousRun=previous,revision=revision).items():
             if v is not None:p[k]=v
@@ -222,7 +241,26 @@ class Flow:
         for phase,(field,fn) in enumerate([('delivered',self.sender),('observed',self.metrics),('delivered',self.sender)]):
             if phase==2 and not linked:continue
             if not fn or not self.permitted(run,int(field=='observed')):continue
-            for i,body in self.db.execute('SELECT id,event FROM queue WHERE run=? AND '+field+'=0 ORDER BY seq',(run,)).fetchall():
+            # Freeze pending rows first. A concurrent append belongs to the next flush.
+            batch=self.db.execute('SELECT id,event FROM queue WHERE run=? AND '+field+'=0 ORDER BY seq',(run,)).fetchall()
+            if not batch:continue
+            if field=='observed':
+                # Emit immutable anchors before the first child, even if the process never finishes.
+                timeline={}
+                clock_ok=True
+                payload={}
+                origin=prior=None
+                for raw, in self.db.execute('SELECT event FROM queue WHERE run=? AND id<=? ORDER BY seq',(run,batch[-1][0])):
+                    row=json.loads(raw)
+                    payload=row['payload']
+                    if payload['kind']!='stage':continue
+                    timeline.setdefault((payload['stage'],payload['attempt']),row['seq'])
+                    if row['seq']==1 and payload['state'] in ('running','waiting'):origin=row['occurred']
+                    if prior is not None and row['occurred']<prior:clock_ok=False
+                    prior=row['occurred']
+                if not clock_ok:origin=None
+                closed=prior if origin and payload.get('state')=='completed' else None
+            for i,body in batch:
                 try:
                     event=json.loads(body)
                     if field=='observed':
@@ -231,11 +269,13 @@ class Flow:
                         if event['payload']['kind']=='artifact':
                             p=event['payload']
                             event['payload']={k:p[k] for k in ('kind','stage','attempt','project','sessionId','version','sync','doc')}
-                        if event['payload'].get('state')=='completed':
-                            first=self.db.execute('SELECT event FROM queue WHERE run=? AND seq=1',(run,)).fetchone()
-                            start=json.loads(first[0]) if first else None
-                            if start and start['payload'].get('state') in ('running','waiting'):
-                                event['runStarted']=start['occurred']
+                        p=event['payload']
+                        event['anchor']=timeline.get((p['stage'],p['attempt']))==event['seq']
+                        event['root']=bool(timeline) and event['seq']==min(timeline.values())
+                        if event['root'] and closed:event['batchEnd']=closed
+                        if not clock_ok:p.pop('elapsedMs',None)
+                        if origin is not None and p.get('state') in ('completed','failed'):
+                            event['runStarted']=origin
                     ack=fn(event)
                     if field=='observed' and self.sender and isinstance(ack,str) and self.permitted(run,0):
                         linked=self.confirm_trace(run,ack) or linked

@@ -14,7 +14,7 @@ import uuid
 
 SOURCE = Path(__file__).resolve().parents[1]
 CLIENT = (
-    'approve.py', 'artifact_quality.py', 'artifacts.py', 'capture.mjs', 'engine.py',
+    'approve.py', 'assessment.py', 'artifact_quality.py', 'artifacts.py', 'capture.mjs', 'engine.py',
     'evaluator.ts', 'feishu_mcp.py', 'flow.py', 'installer.py', 'langfuse.py',
     'operations.py', 'knowledge.py', 'quality.ts', 'rubrics.py', 'review.py', 'specs.py', 'resources.py', 'vault.py', 'worker.py',
 )

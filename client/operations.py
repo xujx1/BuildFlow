@@ -33,6 +33,29 @@ def collect(client,run,stream,invocation):
         client.kick(run)
     return total
 
+def meter(client,run,turn,stream):
+    """Read only the selected app-server turn. 'total' identifies updates, never bill it."""
+    client.session(run)
+    if not isinstance(turn,str) or not turn.strip():raise ValueError('Missing turn')
+    result=None
+    for line in stream:
+        try:obj=json.loads(line)
+        except (ValueError,UnicodeError):continue
+        if not isinstance(obj,dict) or obj.get('method')!='thread/tokenUsage/updated':continue
+        p=obj.get('params')
+        if not isinstance(p,dict) or p.get('threadId')!=client.thread or p.get('turnId')!=turn:continue
+        sample=p.get('tokenUsage')
+        if not isinstance(sample,dict):continue
+        last,total=sample.get('last'),sample.get('total')
+        if not isinstance(last,dict) or not isinstance(total,dict):continue
+        counters=[pair.get(k) for pair in (last,total) for k in ('inputTokens','outputTokens')]
+        if any(type(n)!=int or not 0<=n<2**40 for n in counters):continue
+        if counters[0]>counters[2] or counters[1]>counters[3]:continue
+        key=json.dumps([turn,*counters[2:]])
+        result=client.observe_usage(run,dict(input_tokens=counters[0],output_tokens=counters[1]),key)
+        client.kick(run)
+    return result
+
 def execute(client,run):
     # Dedicated child only. No transcript files or parent conversation input.
     client.session(run)

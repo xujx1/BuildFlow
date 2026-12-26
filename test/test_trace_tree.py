@@ -43,3 +43,35 @@ class TraceTree(unittest.TestCase):
             self.assertIn('revision',json.dumps(spans))
             self.assertIn('return',json.dumps(spans))
             self.assertNotIn('thread',json.dumps(site))
+
+    def test_live_tree_is_connected_after_each_flush_including_failure(self):
+        with tempfile.TemporaryDirectory() as folder:
+            svc=Service(['test','test'])
+            svc.call=Mock(return_value={})
+            c=Flow(Path(folder),'thread',lambda e:None,svc.observe)
+            r=c.start('buildflow')
+            for stage,state,n in [(5,'running',1),(5,'failed',1),(5,'running',2),(5,'done',2),(8,'completed',1)]:
+                c.stage(r,stage,state,attempt=n)
+                self.assertEqual(c.flush(r),0)
+                spans=[s for call in svc.call.call_args_list for s in call.args[1]['resourceSpans'][0]['scopeSpans'][0]['spans']]
+                ids={s['spanId'] for s in spans}
+                self.assertEqual(len(ids),len(spans))
+                self.assertEqual(sum('parentSpanId' not in s for s in spans),1)
+                for s in spans:self.assertIn(s.get('parentSpanId',s['spanId']),ids)
+
+    def test_concurrent_append_stays_in_next_batch(self):
+        with tempfile.TemporaryDirectory() as folder:
+            service=Service(['test','test'])
+            c=Flow(Path(folder),'thread',lambda e:None,service.observe)
+            r=c.start('buildflow')
+            c.stage(r,1,'running')
+            calls=[]
+            def during_flush(path,body):
+                calls.extend(body['resourceSpans'][0]['scopeSpans'][0]['spans'])
+                if len(calls)==3:c.stage(r,2,'running')
+                return {}
+            service.call=during_flush
+            self.assertGreater(c.flush(r),0)
+            self.assertEqual(c.flush(r),0)
+            ids={s['spanId'] for s in calls}
+            self.assertTrue(all(s.get('parentSpanId',s['spanId']) in ids for s in calls))

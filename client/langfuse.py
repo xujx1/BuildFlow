@@ -153,14 +153,15 @@ class Service:
 
     def observe(self, event):
         p = event['payload']
-        if event.get('skill') != 'buildflow' or p['kind'] not in ('stage', 'usage', 'artifact'):
+        if event.get('skill') != 'buildflow' or p['kind'] not in ('stage', 'usage', 'artifact', 'assessment'):
             return
         stage_name(p['stage'])
         usage = p['kind'] == 'usage'
         artifact = p['kind']=='artifact'
-        state = 'artifact' if artifact else 'usage' if usage else p['state']
+        assessment = p['kind']=='assessment'
+        state = 'assessment' if assessment else 'artifact' if artifact else 'usage' if usage else p['state']
         terminal = state in ('failed', 'done', 'completed')
-        if not usage and not artifact and not terminal and state not in ('running', 'waiting', 'skipped', 'superseded'):
+        if not usage and not artifact and not assessment and not terminal and state not in ('running', 'waiting', 'skipped', 'superseded'):
             raise ValueError('Invalid state')
         run = event['run']
         if not re.fullmatch('[0-9a-f]{32}', run):
@@ -173,9 +174,10 @@ class Service:
         attempt_id = self.span_id(f"{trace}:stage:{p['stage']}:{p['attempt']}")
         span_key = trace + ':' + str(event['seq'])
         md = {field: p[field] for field in ('stage', 'attempt', 'tokens', 'elapsedMs', 'quality', 'checks',
-                                            'skillVersion', 'promptVersion', 'rubricVersion', 'rootVersion','reviewerScore','reviewerChecks','fromStage','fromAttempt')
+                                            'skillVersion', 'promptVersion', 'rubricVersion', 'rootVersion','reviewerScore','reviewerChecks','fromStage','fromAttempt','requirementVersion','releaseVersion')
               if type(p.get(field)) is int and p[field] >= 0}
-        if p.get('changeCode') in ('return','revision','retry','repeat'):
+        if p.get('decision') in ('accepted','rejected','authorized'):md['decision']=p['decision']
+        if p.get('changeCode') in ('return','revision','retry','repeat','addition'):
             md['changeCode']=p['changeCode']
         if type(p.get('reviewerPassed')) is bool:md['reviewerPassed']=str(p['reviewerPassed']).lower()
         if p.get('product') in ('b','c'):
@@ -201,7 +203,16 @@ class Service:
             if state=='failed' and name==OUTCOME:result['status']={'code':2,'message':md.get('reasonCode','failed')}
             return result
 
-        if artifact:
+        if assessment:
+            if p.get('metric') not in ('case','defect','resolved','rescore','signoff'):
+                raise ValueError('Invalid assessment')
+            fields={k:p[k] for k in ('stage','attempt','sourceStage','sourceAttempt','points','score','accepted')
+                    if type(p.get(k)) in (int,bool)}
+            if p.get('reason') in ('scope','design','implementation','coverage','release','evidence','correction','regression','clarification'):
+                fields['reason']=p['reason']
+            if p.get('result') in ('planned','passed','failed','skipped'):fields['result']=p['result']
+            spans=[span('buildflow.assessment.'+p['metric'],str(fields.get('score',fields.get('result',p['metric']))),fields=fields)]
+        elif artifact:
             if (p.get('doc') not in ('prd','prototype','design','report','test','release','review','spec','code','notes')
                     or p.get('sync') not in ('pending','failed','verified') or type(p.get('version'))!=int or p['version']<1):
                 raise ValueError('Invalid artifact reference')
@@ -213,6 +224,13 @@ class Service:
             md = {k: md[k] for k in ('stage', 'attempt', 'tokens')}
             start = end
             spans = [span('buildflow.stage.usage', state)]
+            if all(type(p.get(k)) is int and p[k]>=0 for k in ('inputTokens','outputTokens')):
+                attrs=spans[0]['attributes']
+                attrs[2]=attr('langfuse.observation.type','generation')
+                attrs.append(attr('langfuse.observation.usage_details',json.dumps(
+                    {'input':p['inputTokens'],'output':p['outputTokens'],'total':p['inputTokens']+p['outputTokens']})))
+                if type(p.get('costMicros')) is int:
+                    attrs.append(attr('langfuse.observation.cost_details',json.dumps({'total':p['costMicros']/1000000})))
         else:
             spans = [span(OUTCOME if terminal else 'buildflow.stage.transition', state,begin=start if terminal else end)]
         if terminal and 'quality' in md:
@@ -229,18 +247,22 @@ class Service:
                 output = 'bfq:{}:{}:{}:{}:{}:{}:{}'.format(md['product'],md['stage'],md['quality'],md['checks'],
                                 ','.join(map(str,weights)),p['threshold'],md['rubricVersion'])
             spans.append(span(observation, output, ':quality',parent=spans[0]['spanId'],begin=end))
-        # Close the immutable parent only once, after its actual final timestamp is known.
-        if event.get('timeline') and (terminal or state in ('skipped','superseded')):
+        # Live spans are immutable. End-to-end timing belongs to a separate closing span.
+        if event.get('anchor'):
             title=f"{p['stage']+1:02d} {STAGES[p['stage']]} · {p['attempt']}"
-            spans.append(span(title,state,parent=root_id,identifier=attempt_id))
+            spans.insert(0,span(title,'attempt',parent=root_id,identifier=attempt_id,begin=end))
             if 'changeCode' in md:
                 spans.append(span('buildflow.stage.'+md['changeCode'],md['changeCode'],':change',begin=end))
-        if state=='completed' and 'runStarted' in event:
+        if event.get('root'):
+            root=span('BuildFlow · '+run[:8],'execution',parent=None,identifier=root_id,begin=end,fields={})
+            if event.get('batchEnd'):root['endTimeUnixNano']=str(event['batchEnd']*1000000)
+            spans.insert(0,root)
+        if state in ('completed','failed') and 'runStarted' in event:
             origin=event['runStarted']
             if type(origin)!=int or not 0<origin<=event['occurred']:raise ValueError('Invalid execution time')
             fields={'elapsedMs':event['occurred']-origin}
             if 'tokens' in md:fields['tokens']=md['tokens']
-            spans.append(span('BuildFlow · '+run[:8],'completed',parent=None,identifier=root_id,
+            spans.append(span('buildflow.execution.duration',state,':duration',parent=root_id,
                               begin=origin*1000000,fields=fields))
         self.send_spans(spans)
         return trace

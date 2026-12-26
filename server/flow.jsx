@@ -53,7 +53,7 @@ function layout(data,dense,mobile,places){
    ariaLabel:[d.name,d.label||stateNames[d.status],d.version,d.review,d.docs?d.docs+(d.demo?' 份演示产物':' 份本轮已核验产物'):''].filter(Boolean).join(' · ')}
  })
  const edges=data.slice(1).map((d,i)=>{
-  const connected=done(data[i].status)&&!['unknown','idle','skipped','evidence'].includes(d.status)
+  const connected=done(data[i].status)&&!['unknown','idle','skipped','evidence','stale'].includes(d.status)
   const color=connected?'#149c87':'#9faec4'
   return {id:'link'+i,source:String(i),target:String(i+1),type:'smoothstep',animated:d.status==='running',
    style:{stroke:color,strokeWidth:connected?2.3:1.8,strokeDasharray:connected?'':'5 4'},

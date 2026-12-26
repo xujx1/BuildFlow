@@ -110,6 +110,15 @@ class Engine:
         require(skill == 'buildflow', 'Explicit BuildFlow invocation required')
         require(product in PRODUCTS, 'Select product b or c')
         knowledge = ''
+        # A new invocation may continue the last finished task of this session only.
+        if previous is None:
+            for candidate, in self.client.db.execute('SELECT run FROM sessions WHERE scope=? AND closed=1 ORDER BY rowid DESC',(self.client.scope,)):
+                path=under(self._directory(candidate),'state.json')
+                if not path.is_file():continue
+                data=json.loads(path.read_text())
+                if data.get('product','c')==product and data.get('steps') and data['steps'][-1]['state']=='completed':
+                    previous=candidate
+                    break
         if previous:
             require(self.client.db.execute('SELECT 1 FROM sessions WHERE run=? AND closed=1',
                                            (previous,)).fetchone(), 'Unknown previous iteration')
@@ -171,6 +180,13 @@ class Engine:
         self.step.update(state=state, reason=reason)
         args = dict(stage=self.stage, attempt=self.step['attempt'], state=state, reason=reason,
                     **self._event_resources(state))
+        requirement=next((s for s in reversed(self.data['steps']) if s['stage']==1),None)
+        if requirement:args['requirement_version']=requirement['attempt']
+        if self.stage in (1,2) and 'approved' in self.step and (state=='done' or reason=='rejected'):
+            args['decision']='accepted' if self.step['approved'] else 'rejected'
+        if self.stage==7:
+            if self.step.get('authorized'):args['decision']='authorized'
+            if type(self.step.get('version')) is int:args['release_version']=self.step['version']
         if 'change_code' in self.step:
             args.update({k: self.step[k] for k in ('from_stage', 'from_attempt', 'change_code')})
         independent = self.step.get('independent_review')
@@ -214,7 +230,7 @@ class Engine:
         attempt = 1 + sum(s['stage'] == i for s in steps)
         step = dict(stage=i, key=STAGES[i], attempt=attempt, state='new')
         if requested_change:
-            step.update(requested_change=requested_change, change_code='revision',
+            step.update(requested_change=requested_change, change_code=self.data.pop('revision_kind','revision'),
                         from_stage=self.stage, from_attempt=self.step['attempt'])
         steps.append(step)
         folder = self._folder(step)
@@ -572,7 +588,7 @@ class Engine:
     def _respond(self, action, decision=None, question=None, number=None, audience=None, reason=None):
         s, i = self.step, self.stage
         state = s['state']
-        if action in ('approve', 'reject', 'revise', 'authorize', 'skip', 'answer'):
+        if action in ('approve', 'reject', 'revise', 'add', 'authorize', 'skip', 'answer'):
             decision = note(decision, 'decision')
         if action == 'ask':
             require(i == 1 and (state == 'running' or (state == 'waiting' and s['reason'] == 'requirements')),
@@ -599,11 +615,12 @@ class Engine:
             else:
                 s['next_stage'] = 1
                 self._emit('failed', 'rejected')
-        elif action == 'revise':
+        elif action in ('revise','add'):
             require(1 <= i <= 7 and not any(
                 'deployment' in step or under(self._folder(step), 'receipt.json').exists()
                 for step in self.data['steps'] if step['stage'] == 7
             ), 'Can only revise requirements before deployment in stages 1–7')
+            self.data['revision_kind']='addition' if action=='add' else 'revision'
             if state == 'failed':
                 self._enter(1, decision)
             else:
@@ -738,6 +755,9 @@ class Engine:
                 self._review(**args)
             elif action == 'check':
                 self._check(**args)
+            elif action == 'assess':
+                self.client.assess(run,args['data'])
+                return self._view()
             elif action == 'usage':
                 turn = note(args.get('turn'), 'turn ID')
                 self.client.observe_usage(run, args['usage'], turn=turn)
@@ -760,15 +780,15 @@ def main(argv):
     start.add_argument('--category', choices=flow.CATEGORIES, default='site')
     start.add_argument('--previous')
     start.add_argument('--product', choices=PRODUCTS, default='c')
-    for name in ('status', 'resume', 'sync', 'ask', 'answer', 'submit', 'review', 'approve', 'reject', 'revise', 'check',
-                 'fail', 'retry', 'repair', 'pause', 'authorize', 'skip', 'usage'):
+    for name in ('status', 'resume', 'sync', 'ask', 'answer', 'submit', 'review', 'approve', 'reject', 'revise', 'add', 'check',
+                 'fail', 'retry', 'repair', 'pause', 'authorize', 'skip', 'usage', 'assess', 'meter'):
         cmd = subs.add_parser(name)
         cmd.add_argument('run')
         if name == 'review':
             cmd.add_argument('--response', required=True)
         if name == 'ask':
             cmd.add_argument('--question', required=True)
-        if name in ('approve', 'reject', 'revise', 'answer', 'authorize', 'skip'):
+        if name in ('approve', 'reject', 'revise', 'add', 'answer', 'authorize', 'skip'):
             cmd.add_argument('--decision', required=True)
         if name == 'answer':
             cmd.add_argument('--number', type=int, required=True)
@@ -784,7 +804,7 @@ def main(argv):
             cmd.add_argument('--timeout', type=int, default=300)
         if name in ('pause', 'fail'):
             cmd.add_argument('--reason', choices=FAIL_REASONS, required=True)
-        if name == 'usage':
+        if name in ('usage','meter'):
             cmd.add_argument('--turn', required=True)
     split = argv.index('--') if '--' in argv else len(argv)
     args = vars(p.parse_args(argv[:split]))
@@ -794,6 +814,7 @@ def main(argv):
         args['argv'] = argv[split + 1:]
     elif split != len(argv):
         p.error('Unexpected test command')
+    if action == 'assess':args['data']=json.load(sys.stdin)
     if action == 'usage':
         raw = json.load(sys.stdin)
         require(isinstance(raw, dict) and raw.get('type') == 'turn.completed'
@@ -801,6 +822,10 @@ def main(argv):
         args['usage'] = raw['usage']
     client = flow.runtime(root, project=args.pop('project'))
     try:
+        if action=='meter':
+            from operations import meter
+            print(json.dumps({'tokens':meter(client,args['run'],args['turn'],sys.stdin)}))
+            return 0
         engine = Engine(root, client)
         result = engine.start(**args) if action == 'start' else engine.act(args.pop('run'), action, **args)
         print(json.dumps(result, ensure_ascii=False, indent=2))

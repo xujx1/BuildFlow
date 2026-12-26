@@ -317,11 +317,25 @@ ${pool.map(t=>`<div class="grid row interactive demand-entry" onclick="enterTask
 function bottom(all){
 return `<div class="spacer"><section class="box"><div class="line panelhead"><h2>最新事件</h2><span class="minor">回放时间 ${time(now())}</span></div>${all.slice().sort((a,b)=>a.day-b.day||last(b)-last(a)).slice(0,5).map(t=>`<button class="event" onclick="enterTask(${t.id})"><time>${time(last(t))}</time><i class="dot" ${paint(t.s)}></i><b>${projects[t.p][0]}</b><span class="desc">${t.msg}</span><span class="end">${I('right',15)}</span></button>`).join('')}</section>
 </div>`}
+let demoQuality=false
+function demoTrends(list){
+ const groups=[...new Set(list.map(t=>t.day))].sort((a,b)=>a-b)
+ return `<section style="padding:18px"><h2>质量趋势 · 合成示例</h2>
+ <p class="minor">按最近活动日汇总。示例分数与费用仅用于演示。</p>
+ ${groups.map(day=>{
+ const rows=list.filter(t=>t.day===day),tokens=rows.reduce((sum,t)=>sum+t.tok,0)
+ const scores=rows.filter(t=>t.s===2||t.s===3).map(t=>t.s===2?100:75)
+ return `<div class="line" style="gap:16px;padding:16px 0;flex-wrap:wrap;border-bottom:1px solid #e8edf4">
+ <b>${date(rows[0])}</b><span>${rows.length} 次执行</span><span>独立评审均分 ${scores.length?(scores.reduce((a,b)=>a+b,0)/scores.length).toFixed(1):'—'}</span>
+ <span>${tokens.toLocaleString('zh-CN')} Token</span><span>模拟费用 $${(tokens/1e6).toFixed(4)}</span></div>`
+ }).join('')||empty}</section>`
+}
 function rows(pool=active()){
 const list=pool.filter(t=>(filter<0||t.s===filter)&&(device<0||device===t.d)&&[projects[t.p][0],t.title,trace(t),rid(t),session(t)].join(' ').toLowerCase().includes(query.toLowerCase().trim()))
+if(demoQuality)return demoTrends(list)
 return `<div class="grid records thead"><span>项目 / 任务 · ${list.length}</span><span>状态</span><span>当前阶段</span><span>设备</span><span>最近上报</span><span class="time">执行耗时</span><span class="time">Token</span></div>${list.sort((a,b)=>a.day-b.day||last(b)-last(a)).map(t=>`<button class="grid records row" onclick="enterTask(${t.id})">${project(t)}${badge(t.s)}<span>${full[t.k]}</span><span>${machines[t.d]}</span><span class="minor">${date(t)} ${time(last(t))}</span><span class="time">${time(dur(t))}</span><span class="time">${fmt(t.tok)}</span><span class="end">${I('right',15)}</span></button>`).join('')||empty}`}
 function records(){
-return `<div class="tools tabletools"><label class="ctrl search">${I('search')}<input placeholder="任务、项目、Trace 或 Session" oninput="query=this.value;searchDemo()"></label>${select('filter','pulse',['全部状态',...states],filter)}${demoSearch}<button class="link" onclick="lookup={};period=0;go(1)">重置筛选</button></div><div class="box scroll" id="results">${rows()}</div>`}
+return `<div class="tools tabletools"><label class="ctrl search">${I('search')}<input placeholder="任务、项目、Trace 或 Session" oninput="query=this.value;searchDemo()"></label>${select('filter','pulse',['全部状态',...states],filter)}${demoSearch}<button class="link" onclick="lookup={};period=0;go(1)">重置筛选</button><button class="ctrl" onclick="demoQuality=!demoQuality;render()">${demoQuality?"执行明细":"质量趋势"}</button></div><div class="box scroll" id="results">${rows()}</div>`}
 let kbQuery='',kbProduct=''
 function demoSummary(t){
  return t.title+'。'+['返回列表时保留上一次的阅读位置和筛选条件。','按项目时区汇总，数据缺失的日期保留空值。','切换时区时同时显示出发地和到达地时间。','跨月统计时使用个人时区的自然日。','切换播放队列前清空上首曲目的播放进度。'][t.p]

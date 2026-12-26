@@ -7,6 +7,18 @@ export async function digest(key){
  const hash=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(key))
  return Array.from(new Uint8Array(hash),b=>b.toString(16).padStart(2,'0')).join('')
 }
+const fingerprint=x=>typeof x==='string'&&/^[a-f0-9]{32}$/.test(x)
+function assessment(p){
+ const ok=extra=>only(p,'kind project stage attempt sessionId metric ref '+extra)&&p.sessionId&&fingerprint(p.ref)
+ switch(p.metric){
+  case 'signoff':return ok('score accepted')&&int(p.score)&&p.score<=100&&typeof p.accepted==='boolean'
+  case 'rescore':return ok('score reason')&&int(p.score)&&p.score<=100&&['evidence','correction','regression','clarification'].includes(p.reason)
+  case 'defect':return ok('sourceStage sourceAttempt points reason')&&int(p.sourceStage)&&p.sourceStage<=8&&int(p.sourceAttempt,1)&&int(p.points,1)&&p.points<=100&&['scope','design','implementation','coverage','release'].includes(p.reason)
+  case 'resolved':return ok('')
+  case 'case':return ok('requirement result')&&fingerprint(p.requirement)&&['planned','passed','failed','skipped'].includes(p.result)
+ }
+ return false
+}
 function valid(e,project){
  if(!only(e,'run seq occurred payload skill')||e.skill!=='buildflow'||!int(e.seq,1)||!int(e.occurred,1)||e.occurred>Date.now()+300000)return false
  const p=e.payload
@@ -17,7 +29,10 @@ function valid(e,project){
  if(p.kind==='heartbeat')return e.run==='@heartbeat'&&only(p,'project kind')
  if(!id(e.run)||!int(p.stage)||p.stage>8||!int(p.attempt,1))return false
  if(p.sessionId!==undefined&&(typeof p.sessionId!=='string'||!/^bf-[0-9a-f]{32}$/.test(p.sessionId)))return false
- if(p.kind==='usage')return only(p,'kind project stage attempt tokens sessionId')&&int(p.tokens)
+ if(p.kind==='assessment')return assessment(p)
+ if(p.kind==='usage')return only(p,'kind project stage attempt tokens sessionId inputTokens outputTokens costMicros')&&int(p.tokens)&&
+  (p.costMicros===undefined||int(p.costMicros))&&((p.inputTokens===undefined&&p.outputTokens===undefined)||
+   (int(p.inputTokens)&&int(p.outputTokens)&&p.inputTokens+p.outputTokens<=p.tokens))
  if(p.kind==='evidence')return only(p,'kind project stage attempt source revision committed')&&
   p.source===['setup','requirements','prototype','design','cases','implementation','validation','deployment','archive'][p.stage]&&
   typeof p.revision==='string'&&/^[a-f0-9]{40}$/.test(p.revision)&&int(p.committed,1)&&p.committed<=Date.now()+300000
@@ -29,8 +44,11 @@ function valid(e,project){
   ['prd','prototype','design','report','test','release','review','spec','code','notes'].includes(p.doc)&&int(p.version,1)&&
   (p.sync==='verified'?typeof p.url==='string'&&/^https:\/\/[a-z0-9-]+\.feishu\.cn\/docx\/[a-zA-Z0-9]{16,50}$/.test(p.url):
   ['pending','failed'].includes(p.sync)&&p.url===undefined)
- return p.kind==='stage'&&only(p,'kind project stage attempt mode state tokens reasonCode previousRun category revision quality checks elapsedMs sessionId product skillVersion promptVersion rubricVersion rootVersion weights threshold reviewerScore reviewerPassed reviewerChecks fromStage fromAttempt changeCode')&&
-  ((p.fromStage===undefined&&p.fromAttempt===undefined&&p.changeCode===undefined)||(int(p.fromStage)&&p.fromStage<=8&&int(p.fromAttempt,1)&&['retry','return','repeat','revision'].includes(p.changeCode)))&&
+ return p.kind==='stage'&&only(p,'kind project stage attempt mode state tokens reasonCode previousRun category revision quality checks elapsedMs sessionId product skillVersion promptVersion rubricVersion rootVersion weights threshold reviewerScore reviewerPassed reviewerChecks fromStage fromAttempt changeCode decision requirementVersion releaseVersion')&&
+  (p.requirementVersion===undefined||int(p.requirementVersion,1))&&
+  (p.releaseVersion===undefined||p.stage===7&&int(p.releaseVersion,1))&&
+  (p.decision===undefined||([1,2].includes(p.stage)&&((p.decision==='accepted'&&p.state==='done')||(p.decision==='rejected'&&p.reasonCode==='rejected')))||p.stage===7&&p.decision==='authorized')&&
+  ((p.fromStage===undefined&&p.fromAttempt===undefined&&p.changeCode===undefined)||(int(p.fromStage)&&p.fromStage<=8&&int(p.fromAttempt,1)&&['retry','return','repeat','revision','addition'].includes(p.changeCode)))&&
   (p.reviewerChecks===undefined||(int(p.reviewerChecks)&&p.reviewerChecks<=15&&p.reviewerPassed===(p.reviewerChecks===15)))&&
   ((p.reviewerScore===undefined&&p.reviewerPassed===undefined)||(int(p.reviewerScore)&&p.reviewerScore<=100&&typeof p.reviewerPassed==='boolean'&&p.reviewerPassed===(p.reviewerScore===100)))&&
   (p.product===undefined||['b','c'].includes(p.product))&&
@@ -62,6 +80,18 @@ async function write(req,env){
  const legacy=await env.DB.prepare("SELECT 1 FROM events WHERE owner=? AND device=? AND run=? AND json_extract(payload,'$.project')=? LIMIT 1")
   .bind(auth.owner,auth.device,e.run,auth.project).first()
  const pk=[auth.owner,auth.device,legacy?e.run:auth.project+':'+e.run,e.seq]
+ if(e.payload.kind==='assessment'){
+  const p=e.payload
+  const exists=async(stage,attempt)=>env.DB.prepare(`SELECT json_extract(payload,'$.reviewerScore') AS score FROM events WHERE owner=? AND device=? AND run=? AND seq<?
+   AND json_extract(payload,'$.project')=? AND json_extract(payload,'$.sessionId')=? AND json_extract(payload,'$.kind')='stage'
+   AND json_extract(payload,'$.stage')=? AND json_extract(payload,'$.attempt')=? ORDER BY seq DESC LIMIT 1`).bind(...pk,p.project,p.sessionId,stage,attempt).first()
+  const target=await exists(p.stage,p.attempt)
+  if(!target||p.metric==='rescore'&&target.score==null||p.metric==='defect'&&!await exists(p.sourceStage,p.sourceAttempt))return error(409)
+  const last=await env.DB.prepare(`SELECT payload FROM events WHERE owner=? AND device=? AND run=? AND seq<?
+   AND json_extract(payload,'$.kind')='assessment' AND json_extract(payload,'$.ref')=? ORDER BY seq DESC LIMIT 1`).bind(...pk,p.ref).first()
+  const prior=last&&JSON.parse(last.payload)
+  if(p.metric==='resolved'?prior?.metric!=='defect':prior&&(p.metric!=='case'||prior.metric!=='case'||prior.requirement!==p.requirement))return error(409)
+ }
  if(e.payload.kind==='knowledge'){
   const p=e.payload
   const archive=await env.DB.prepare(`SELECT count(DISTINCT json_extract(payload,'$.kind')) n FROM events
@@ -111,7 +141,7 @@ function destination(env,owner,project){
 async function present({origin,receipt,sessionCount,...r},base,clock){
  const active=['running','waiting'].includes(r.state)
  const end=active?clock:r.occurred
- const elapsedMs=origin!=null&&!r.missing&&origin===r.started&&r.occurred>=origin&&end>=r.occurred?end-origin:null
+ const elapsedMs=!r.clockError&&origin!=null&&!r.missing&&origin===r.started&&r.occurred>=origin&&end>=r.occurred?end-origin:null
  const traceId=r.sessionId&&sessionCount===1?await executionTrace(r.sessionId,r.project,r.run):null
  const linked=base&&traceId&&receipt===traceId
  return {...r,steps:Object.fromEntries(Object.entries(r.stageStats).map(([i,p])=>[i,p.state])),evidence:r.evidence?r.evidence.split(',').map(Number):[],
@@ -175,20 +205,42 @@ async function read(url,env,owner){
  const rows=await all(sql+' ORDER BY occurred DESC,device,run LIMIT ? OFFSET ?',...args,limit+1,cursor)
  // Fetch attempts only for visible runs. Limit binds per batch for D1.
  const byRun=new Map(rows.map(row=>[row.device+':'+row.run,row]))
- for(const row of rows)row.stageStats={}
+ for(const row of rows)Object.assign(row,{stageStats:{},signals:[],requirementVersion:1})
  for(let offset=0;offset<rows.length;offset+=30){
   const batch=rows.slice(offset,offset+30)
   const marks=batch.map(()=>'(?,?,?)').join(',')
   const phases=await all(`WITH scope(owner,project) AS (VALUES (?,?)), page(device,legacy,scoped) AS (VALUES ${marks})
-    SELECT e.device,p.legacy AS run,e.occurred,e.payload FROM scope s CROSS JOIN page p CROSS JOIN events e
+    SELECT e.device,p.legacy AS run,e.seq,e.occurred,e.payload FROM scope s CROSS JOIN page p CROSS JOIN events e
     WHERE e.owner=s.owner AND e.device=p.device AND e.run IN (p.legacy,p.scoped)
-     AND json_extract(e.payload,'$.project')=s.project AND json_extract(e.payload,'$.kind')='stage'
+     AND json_extract(e.payload,'$.project')=s.project AND json_extract(e.payload,'$.kind') IN ('stage','assessment','usage')
     ORDER BY e.seq`,...batch.flatMap(t=>[t.device,t.run,project+':'+t.run]))
   for(const e of phases){
-   const stages=byRun.get(e.device+':'+e.run).stageStats,p=JSON.parse(e.payload),old=stages[p.stage]
+   const row=byRun.get(e.device+':'+e.run),stages=row.stageStats,p=JSON.parse(e.payload),old=stages[p.stage]
+   if(p.kind!=='stage'){
+    if(p.sessionId===row.sessionId)row.signals.push({...p,seq:e.seq,occurred:e.occurred,
+     requirementVersion:row.attemptVersions?.[p.stage+':'+p.attempt]??row.requirementVersion})
+    continue
+   }
+   if(row.lastTime>e.occurred)row.clockError=true
+   row.lastTime=e.occurred
+   if(p.stage===1&&p.attempt>row.requirementVersion){
+    row.requirementVersion=p.attempt
+    for(const step of Object.values(stages))if(step.stage>1)step.state='stale'
+   }
+   row.attemptVersions??={}
+   const version=row.attemptVersions[p.stage+':'+p.attempt]??=p.requirementVersion??row.requirementVersion
+   p.requirementVersion=version
+   if(version<row.requirementVersion||old?.attempt>p.attempt)continue
+   if(p.quality!=null||p.reviewerScore!=null||p.decision)
+    row.signals.push({...p,seq:e.seq,occurred:e.occurred})
    const started=old?.attempt===p.attempt?old.started:null
    stages[p.stage]={...p,occurred:e.occurred,started:started??(p.state==='running'?e.occurred:null)}
   }
+ }
+ for(const row of rows){
+  delete row.attemptVersions
+  delete row.lastTime
+  if(row.clockError||row.missing)for(const stage of Object.values(row.stageStats)){stage.started=null;delete stage.elapsedMs}
  }
  const base=destination(env,owner,project),clock=Date.now()
  return send({runs:await Promise.all(rows.slice(0,limit).map(r=>present(r,base,clock))),next:rows.length>limit?cursor+limit:null})

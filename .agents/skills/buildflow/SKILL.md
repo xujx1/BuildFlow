@@ -42,3 +42,12 @@ description: 仅当用户明确调用 $buildflow 或要求本次研发使用 Bui
 5. 用 check RUN test -- 集成程序 参数 执行验证。专业模式另用 check RUN regression -- 回归程序 参数。遇到代码缺陷时保留失败证据，repair RUN 返回编码补测。提交验证文档时加 --review "验证结论"。
 6. 发布前停下核对授权。明确本地交付时用 skip RUN --decision "本地交付决定"。仅在用户允许本项目私有部署时用 authorize RUN --audience private --decision "授权摘要"。严格按宿主 Sites 技能进行，发布前后分别用 get_site 核对本人可见和版本。验证成功后才能用 submit RUN --receipt 项目内回执文件。在引擎指定的 receipt.path 下写入 JSON，保留 receipt.binding 的 run、attempt 和 build，追加 audience 为 private、deployment 为部署 ID、version 为站点版本、url 为 HTTPS 站点根地址、status 为 succeeded、verified 为 true。
 7. 核对本轮阶段记录并填写复盘。用 submit RUN --knowledge "可供下一次迭代复用的经验" 完成本轮。向用户分别报告实际交付、未测项、部署状态、飞书回读与待同步项。完成后不得继续采集本轮事件。仅需重试已登记的待回读或失败文档时使用 sync RUN。
+
+## 需求版本与质量记录
+
+- 已启用的任务收到明确变更时，原需求修订用 revise RUN --decision "简要变更"，新增范围用 add RUN --decision "新增项"。两者都要及时上报并重走评审。拒绝原型或需求仍用 reject，不能重复登记。已归档执行只读，同会话同项目同产品线的下一轮 start 会关联上一次已结束的执行。不得借用其他会话。
+- 在活动任务内通过 assess RUN 的标准输入提交单条 JSON。ref 用本机稳定的短代号，线上只保留摘要。stage 从 0 到 8，attempt 从 1 开始，省略时取当前阶段与轮次。不得附正文、文件、路径、链接、密钥。
+- 每个验收点都要登记用例，包括待测项。用 metric=case、ref、requirement、result 逐条上报，result 取 planned、passed、failed 或 skipped。执行与复测沿用同一 ref 和 requirement，新需求版本重新登记。禁止从命令退出码推测逐条结果。
+- 明确确认的缺陷使用 metric=defect、ref、sourceStage、sourceAttempt、points、reason。原因限 scope、design、implementation、coverage、release。扣分为确认的 1 至 100 整数。修复并复验后用 metric=resolved 和原 ref。未经确认不得归因或扣分。
+- 已有独立初评且有明确复评依据时，使用 metric=rescore、ref、score、reason。原因限 evidence、correction、regression、clarification。用户明确给出整体验收分数及结论时，在归档前用 metric=signoff、ref、score、accepted 记录。分数为 0 至 100 的整数，accepted 为布尔值。没有明确人评时保持空缺。复评和签收均不能代替节点审批。
+- 用量只选一种来源。宿主转交本轮的 thread/tokenUsage/updated 通知时，从标准输入逐行传给 meter RUN --turn 实际回合编号。否则可用 usage 接收单条 turn.completed。若宿主提供真实的美元微单位费用，可附在 usage.cost_micros。禁止用会话累计量推算或扫描全局日志。

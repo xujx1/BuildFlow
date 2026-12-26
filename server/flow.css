@@ -61,3 +61,4 @@
  .bf-measured .bf-doc{padding:1px 3px;gap:2px}
  .bf-measured .bf-stage-data{font-size:14px;line-height:1.25}
 }
+.bf-card.bf-stale{border-color:#deb26a;background:#fffbf1}.bf-stale .bf-status{color:#945705}

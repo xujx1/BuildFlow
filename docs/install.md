@@ -24,7 +24,7 @@
 ```sh
 FEED="$HOME/.buildflow-releases"
 PROJECT="$HOME/Projects/ExampleSite"
-python3 -B client/installer.py pack --feed "$FEED" --version 1.2.0
+python3 -B client/installer.py pack --feed "$FEED" --version 1.4.0
 python3 -B client/installer.py install --feed "$FEED" --root "$PROJECT"
 python3 -B client/installer.py status --root "$PROJECT"
 ```

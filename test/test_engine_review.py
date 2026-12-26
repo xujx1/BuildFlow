@@ -164,3 +164,12 @@ class ReviewGate(unittest.TestCase):
             with self.assertRaises(ValueError):
                 self.act('revise', decision='已归档的任务不能重新打开')
             upload.assert_called_once()
+
+    def test_addition_returns_to_requirements_without_replaying_notes(self):
+        self.fixture.start()
+        self.run_id=self.fixture.run_id
+        view=self.act('add',decision='增加批量计算筛选条件')
+        self.assertEqual(view['attempt'],2)
+        event=self.fixture.events()[-1]
+        self.assertEqual((event['changeCode'],event['requirementVersion']),('addition',2))
+        self.assertNotIn('筛选',json.dumps(event,ensure_ascii=False))
