@@ -55,12 +55,12 @@ const runLabel=t=>statusLabel(t.state,statsFor(t,t.stage))
 const badge=(s,data)=>`<span class="pill" ${paint(pal[s]??5)}><i class="dot"></i>${statusLabel(s,data)}</span>`
 const blank=t=>`<div class="empty">${t}</div>`
 const filters={demand:'',machine:'',demandKey:'',machineKey:'',state:'',range:'',query:''}
-let selectedProject=new URL(location.href).searchParams.get('project')||'',projects=[],knowledge=[],knowledgeQuery='',lineOfBusiness=''
-const scoped=url=>url+(url.includes('?')?'&':'?')+'project='+encodeURIComponent(selectedProject)
+let selectedProject=new URL(location.href).searchParams.has('run')?history.state?.listProject||'':new URL(location.href).searchParams.get('project')||'',projects=[],knowledge=[],knowledgeQuery='',lineOfBusiness=''
+const scoped=(url,project=selectedProject)=>url+(url.includes('?')?'&':'?')+'project='+encodeURIComponent(project)
 let all=[],materials=[],tab=0,loaded=false,failed=false,busy=false,lastUpdate=0,current=[],detailRequest=0
 const get=async url=>{let r=await fetch(url,{cache:'no-store',signal:AbortSignal.timeout(10000)});if(!r.ok)throw Error(r.status);return r.json()}
-async function pages(url,key){
- url=scoped(url)
+async function pages(url,key,project=selectedProject){
+ url=scoped(url,project)
  const out=[]
  for(let cursor=0;cursor!=null;){
   const r=await get(url+'&limit=200&cursor='+cursor);out.push(...r[key]);cursor=r.next
@@ -71,12 +71,12 @@ function topBar(){
  $('bar').innerHTML=`<div class="flex"><button class="logo" onclick="go(0,true)"><!--BRAND--></button><nav>${['执行概览','执行记录','项目知识库'].map((s,i)=>`<button class="navbtn ${tab===i?'active':''}" onclick="go(${i})">${I(['grid','list','book'][i])}${s}</button>`).join('')}</nav></div><div class="flex"><a class="demo" href="/demo">交互原型</a><span class="avatar">${I('monitor')}</span></div>`
 }
 const option=(k,label,opts)=>`<select class="ctrl" aria-label="${label}" onchange="filters.${k}=this.value;render()"><option value="">${label}</option>${opts.map(([v,t])=>`<option value="${esc(v)}" ${filters[k]===v?'selected':''}>${esc(t)}</option>`).join('')}</select>`
-const sameDemand=(a,b)=>a.sessionId?a.sessionId===b.sessionId:a.run===b.run&&a.device===b.device
+const sameDemand=(a,b)=>demandKey(a)===demandKey(b)
 const heading=t=>t.sessionId?'需求 '+t.sessionId.slice(3,11):t.project+' · '+t.run.slice(0,8)
 const params=()=>new URLSearchParams(location.search)
 const atDetail=()=>params().has('run')
 const detailURL=t=>'/?'+new URLSearchParams({project:t.project,device:t.device,run:t.run})
-const listURL=i=>'/?'+new URLSearchParams({project:selectedProject,...(i?{view:i===1?'records':'knowledge'}:{})})
+const listURL=i=>'/?'+new URLSearchParams({...(selectedProject?{project:selectedProject}:{}),...(i?{view:i===1?'records':'knowledge'}:{})})
 function remember(){
  history.replaceState({...history.state,filters:{...filters},scroll:scrollY,tab},'',location.href)
 }
@@ -88,7 +88,7 @@ function clearView(){
 function route(){
  clearView()
  const p=params()
- if(p.get('project')&&p.get('project')!==selectedProject){location.reload();return}
+ if(!atDetail()&&(p.get('project')||'')!==selectedProject){location.reload();return}
  tab=p.get('view')==='records'?1:p.get('view')==='knowledge'?2:0
  Object.assign(filters,history.state?.filters||{})
  render()
@@ -101,7 +101,7 @@ function viewDemand(t,stage){
  if(!t)return
  const switching=atDetail()
  if(!switching)remember()
- history[switching?'replaceState':'pushState']({returnTo:switching?history.state?.returnTo:tab,filters:{...filters}},'',detailURL(t))
+ history[switching?'replaceState':'pushState']({listProject:selectedProject,returnTo:switching?history.state?.returnTo:tab,filters:{...filters}},'',detailURL(t))
  clearView();tab=0;render(stage);window.scrollTo(0,0)
 }
 function listBack(){
@@ -125,8 +125,8 @@ function chooseDemand(event,index){
 function demandUsage(t){
  const distinct=new Map()
  for(const row of all){
-  if(row.project!==t.project||!sameDemand(t,row))continue
-  const key=row.device+'/'+row.run
+  if(!sameDemand(t,row))continue
+  const key=row.project+'/'+row.device+'/'+row.run
   const old=distinct.get(key)
   if(!old||old.occurred<row.occurred)distinct.set(key,row)
  }
@@ -138,15 +138,16 @@ function demandUsage(t){
 function demandList(){
  const groups=new Map()
  current.forEach((t,i)=>{
-  const key=t.sessionId||t.device+'/'+t.run
+  const key=demandKey(t)
   if(!groups.has(key))groups.set(key,{t,i})
  })
  return `<section class="box demand-list spacer"><div class="line panelhead"><div class="flex"><h2>需求列表</h2><span class="count">${groups.size}</span></div><small>${current.length} 次执行 · 按最近活动排序</small></div>
- <div class="demand-grid demand-labels"><span>需求 / 设备</span><span>最近状态</span><span>阶段进度</span><span>本次耗时</span><span>需求 Token</span><span>最近活动</span></div>
+ <div class="demand-grid demand-labels"><span>需求 / 设备</span><span>项目</span><span>最近状态</span><span>阶段进度</span><span>本次耗时</span><span>需求 Token</span><span>最近活动</span></div>
  ${[...groups.values()].map(({t,i})=>{
  const {count,value,note}=demandUsage(t)
  return `<a class="demand-grid demand-entry" href="${esc(detailURL(t))}" onclick="chooseDemand(event,${i})">
  <div class="demand-name"><span class="square" ${paint(pal[t.state])}>${I('terminal',19)}</span><span><b>${esc(heading(t))}</b><small>${esc(t.device)} · ${count} 次执行</small></span></div>
+ <span class="demand-project">${esc(t.project)}</span>
  <div>${badge(t.state,statsFor(t,t.stage))}</div>
  <div class="demand-progress"><span>${full[t.stage]} ${t.missing?' · 缺少事件':''}</span><div>${full.map((name,j)=>`<i title="${name} · ${labels[stepStatus(t,j)]}" ${paint(pal[stepStatus(t,j)]??5)}></i>`).join('')}</div></div>
  <div class="demand-elapsed"><small>耗时 </small>${elapsed(t.elapsedMs,clockStart(t))}</div>
@@ -155,7 +156,7 @@ function demandList(){
  }).join('')||blank(all.length?'没有符合筛选条件的需求。':'尚未收到 BuildFlow 技能上报的执行记录。')}</section>`
 }
 function renderDemand(initialStage){
- const p=params(),t=all.find(x=>x.device===p.get('device')&&x.run===p.get('run'))
+ const p=params(),t=all.find(x=>x.project===p.get('project')&&x.device===p.get('device')&&x.run===p.get('run'))
  const backText=['返回需求列表','返回执行记录','返回项目知识库'][history.state?.returnTo]||'返回需求列表'
  const back=`<button class="link demand-back" onclick="listBack()">‹ ${backText}</button>`
  if(!t){
@@ -166,10 +167,10 @@ function renderDemand(initialStage){
  const others=all.filter(d=>sameDemand(t,d)),usage=demandUsage(t)
  document.title=heading(t)+' · BuildFlow'
  $('app').innerHTML=`<div class="line breadcrumb">${back}<small>${esc(t.project)} / 需求详情</small></div>
- <div class="line demand-title"><h1>需求详情</h1><label class="flex">切换执行<select class="ctrl run-select" aria-label="切换执行" onchange="selectExecution(this.value)">${others.map(r=>`<option value="${all.indexOf(r)}" ${r===t?'selected':''}>${esc(r.run.slice(0,9))} · ${runLabel(r)} · ${stamp(r.occurred)}</option>`).join('')}</select></label></div>
+ <div class="line demand-title"><h1>需求详情</h1><label class="flex">切换执行<select class="ctrl run-select" aria-label="切换执行" onchange="selectExecution(this.value)">${others.map(r=>`<option value="${all.indexOf(r)}" ${r===t?'selected':''}>${esc(r.project)} · ${esc(r.run.slice(0,9))} · ${runLabel(r)} · ${stamp(r.occurred)}</option>`).join('')}</select></label></div>
  ${failed?'<p role="alert">同步异常，显示上次读取的记录。</p>':''}
  <div id="runGraph" hidden></div><section id="runBody" class="box spacer">${blank('正在读取本轮详情…')}</section>`
- window.buildFlowGraph($('runGraph'),[{inline:true,key:t.device+'/'+t.run,name:heading(t),trace:t.device+' · '+t.run.slice(0,9),
+ window.buildFlowGraph($('runGraph'),[{inline:true,key:t.project+'/'+t.device+'/'+t.run,name:heading(t),trace:t.device+' · '+t.run.slice(0,9),
   status:t.state,label:runLabel(t),index:t.stage,time:stamp(t.occurred),tokens:usage.value+(usage.note?' · '+usage.note:''),
   elapsed:clockValue(t.elapsedMs,clockStart(t)),clockStart:clockStart(t),
   stage:n=>{if(focusRun===t)phase(n);else loadDemand(t,n)},detail:()=> $('runBody').scrollIntoView(),
@@ -179,7 +180,7 @@ function renderDemand(initialStage){
 async function loadDemand(t,stage){
  const serial=++detailRequest
  try{
-  const data=await pages('/v1/runs/'+t.device+'/'+t.run,'events')
+  const data=await pages('/v1/runs/'+t.device+'/'+t.run,'events',t.project)
   if(serial!==detailRequest||!atDetail())return
   focusRun=t;events=data.filter(e=>e.payload.kind!=='trace').map(({payload,...e})=>({...e,...payload}))
   $('runBody').innerHTML=overviewBody()
@@ -208,7 +209,7 @@ function pipeline(t,j){
 function runTable(){
  return `<section id="runTable" class="box spacer"><div class="line panelhead"><div class="flex"><h2>${tab?'执行记录':'任务进度'}</h2><span class="count">${current.length}</span></div><small>点击节点查看阶段详情</small></div>
  <div class="scroll"><div class="grid thead"><span>需求 / 执行编号</span><span>当前状态</span><div class="steps">${steps.map(n=>`<span>${n}</span>`).join('')}</div><span class="time">总耗时</span></div>
- ${current.map((t,j)=>`<div class="grid row"><button class="project openTrace" onclick="openRun(${j})"><span class="tile square" ${paint(pal[t.state])}>${I('terminal',19)}</span><div><b>${esc(t.sessionId?'需求 '+t.sessionId.slice(3,11):t.project)}</b><small title="${esc(t.run)}">${esc(t.device)} · ${esc(t.run.slice(0,9))}</small>${tab?`<small>${stamp(t.occurred)}</small>`:''}</div></button>
+ ${current.map((t,j)=>`<div class="grid row"><button class="project openTrace" onclick="openRun(${j})"><span class="tile square" ${paint(pal[t.state])}>${I('terminal',19)}</span><div><b>${esc(t.sessionId?'需求 '+t.sessionId.slice(3,11):t.project)}</b><small title="${esc(t.run)}">${esc(t.project)} · ${esc(t.device)} · ${esc(t.run.slice(0,9))}</small>${tab?`<small>${stamp(t.occurred)}</small>`:''}</div></button>
  <div>${badge(t.state,statsFor(t,t.stage))}${t.missing?`<small class="missing">缺 ${t.missing} 条</small>`:''}</div>${pipeline(t,j)}<span class="time">${elapsed(t.elapsedMs,clockStart(t))}</span><button class="end" aria-label="执行详情" onclick="openRun(${j})">${I('right')}</button></div>`).join('')||blank(all.length?'没有符合筛选条件的执行。':'尚未收到 BuildFlow 技能上报的执行记录。')}</div></section>`
 }
 const verified=d=>/^https:\/\/[a-z0-9-]+\.feishu\.cn\/docx\/[a-zA-Z0-9]{16,50}$/.test(d.url||'')&&(!d.sync||d.sync==='verified')
@@ -219,8 +220,8 @@ function material(d){
  return `<a class="artifact" href="${esc(d.url)}" target="_blank" rel="noopener noreferrer"><span class="square" ${paint(0)}>${I('book')}</span><div><b>${text}</b><small>${full[d.stage]} · ${d.run?esc(d.run.slice(0,8))+' · ':''}${d.version?'v'+d.version+' · ':''}已核验</small></div><span class="link">打开飞书 ${I('right',14)}</span></a>`
 }
 function knowledgeRows(){
- const results=knowledge.map((k,i)=>({...k,i})).filter(k=>(!lineOfBusiness||lineOfBusiness===k.product)&&k.summary.toLowerCase().includes(knowledgeQuery.toLowerCase().trim()))
- return results.map(k=>`<article class="kb-row"><div class="line"><b>${esc(k.product.toUpperCase())} 端 · 交付复盘</b><small>${stamp(k.occurred)}</small></div>
+ const results=knowledge.map((k,i)=>({...k,i})).filter(k=>(!lineOfBusiness||lineOfBusiness===k.product)&&(k.project+' '+k.summary).toLowerCase().includes(knowledgeQuery.toLowerCase().trim()))
+ return results.map(k=>`<article class="kb-row"><div class="line"><b>${esc(k.project)} · ${esc(k.product.toUpperCase())} 端 · 交付复盘</b><small>${stamp(k.occurred)}</small></div>
  <p>${esc(k.summary)}</p><div class="line"><button class="link" onclick="sourceRun(${k.i})">来源需求 · ${esc(k.run.slice(0,9))}</button>
  <a class="link" referrerpolicy="no-referrer" rel="noopener noreferrer" href="${esc(k.url)}" target="_blank">飞书原文 ↗</a></div></article>`).join('')||blank(knowledge.length?'没有匹配的项目知识':'本项目暂无已归档的知识条目。完成交付复盘并启用知识同步后，条目会显示在这里。')
 }
@@ -229,7 +230,7 @@ function library(){
  <select class="ctrl" aria-label="知识产品类型" onchange="lineOfBusiness=this.value;$('entries').innerHTML=knowledgeRows()">${[['','所有产品类型'],['b','B 端'],['c','C 端']].map(([v,n])=>`<option value="${v}" ${lineOfBusiness===v?'selected':''}>${n}</option>`).join('')}</select></div><div id="entries">${knowledgeRows()}</div></section>`
 }
 function sourceRun(i){
- const k=knowledge[i],t=all.find(t=>t.run===k.run&&t.device===k.device)
+ const k=knowledge[i],t=all.find(t=>t.project===k.project&&t.run===k.run&&t.device===k.device)
  if(t)openRun(-1,8,t)
 }
 function stageCard(t,name,i){
@@ -250,23 +251,24 @@ function render(initialStage){
  document.title='BuildFlow · '+['需求列表','执行记录','项目知识库'][tab]
  const toolbar=`<div class="tools tabletools"><div class="fuzzy" id="demandBox"></div><div class="fuzzy" id="machineBox"></div>${option('state','全部状态',Object.entries(labels).slice(0,7))}${option('range','全部时间',[['today','今天'],['week','近 7 天']])}
  <label class="ctrl search">${I('search')}<input id="query" type="search" aria-label="搜索项目、设备、Trace 或 Session" placeholder="Trace、Session 或执行编号" value="${esc(filters.query)}" oninput="search(this)"></label><button class="link" onclick="go(tab,true)">重置</button></div>`
- $('app').innerHTML=`<div class="line titlebar"><div class="flex"><h1>${['Codex 执行概览','执行记录','项目知识库'][tab]}</h1>${projects.length?`<select aria-label="切换项目" class="ctrl scope" onchange="location.assign('/?project='+encodeURIComponent(this.value))">${projects.map(v=>`<option ${v===selectedProject?'selected':''}>${esc(v)}</option>`).join('')}</select>`:''}</div><button class="ctrl" onclick="refresh()">${I('pulse')}${lastUpdate?'更新于 '+stamp(lastUpdate):'刷新'}</button></div>
+ $('app').innerHTML=`<div class="line titlebar"><div class="flex"><h1>${['Codex 执行概览','执行记录','项目知识库'][tab]}</h1>${projects.length?`<select aria-label="切换项目" class="ctrl scope" onchange="location.assign('/?'+new URLSearchParams({project:this.value,view:['overview','records','knowledge'][tab]}))" ><option value="">全部项目</option>${projects.map(v=>`<option ${v===selectedProject?'selected':''}>${esc(v)}</option>`).join('')}</select>`:''}</div><button class="ctrl" onclick="refresh()">${I('pulse')}${lastUpdate?'更新于 '+stamp(lastUpdate):'刷新'}</button></div>
  ${failed?'<p role="alert" class="hint" style="--color:#b67707;--tint:#fff3df">暂时无法读取执行状态。仅保留上次成功同步的数据。</p>':''}
  ${!loaded?blank(failed?'请稍后重试':'正在读取个人工作区…'):tab===2?library():toolbar+'<div id="filteredRuns"></div>'}
  <div class="foot">BuildFlow · 仅记录明确启用的技能任务 · 每 5 秒刷新</div>`
  window.buildFlowGraph(null,[])
  if(loaded&&tab!==2)bindFilters()
 }
-const demandKey=t=>t.sessionId||t.device+'/'+t.run
+const demandKey=t=>t.sessionId||t.project+'/'+t.device+'/'+t.run
 let applyFilters=()=>{}
 function bindFilters(){
- const demands=groupOptions(all.map(t=>[demandKey(t),heading(t),t.sessionId,t.run,t.traceId]))
- const devices=groupOptions(all.map(t=>[t.device,t.device]))
+ const visible=selectedProject?all.filter(t=>t.project===selectedProject):all
+ const demands=groupOptions(visible.map(t=>[demandKey(t),heading(t),t.sessionId,t.run,t.traceId]))
+ const devices=groupOptions(visible.map(t=>[t.device,t.device]))
  applyFilters=()=>{
   const midnight=new Date();midnight.setHours(0,0,0,0)
   const lower=filters.range==='today'?+midnight:filters.range==='week'?+midnight-6*86400000:0
   const demandHits=matchKeys(demands,'demand',filters),deviceHits=matchKeys(devices,'machine',filters)
-  current=all.filter(t=>t.occurred>=lower&&(!filters.state||t.state===filters.state)&&demandHits.has(demandKey(t))&&deviceHits.has(t.device)&&
+  current=visible.filter(t=>t.occurred>=lower&&(!filters.state||t.state===filters.state)&&demandHits.has(demandKey(t))&&deviceHits.has(t.device)&&
    [t.project,t.run,t.traceId,t.device,t.previousRun,t.sessionId].join(' ').toLowerCase().includes(filters.query.toLowerCase().trim()))
   $('filteredRuns').innerHTML=tab?recordsPanel():demandList()
  }
@@ -280,11 +282,20 @@ async function refresh(){
  busy=true
  try{
  const names=(await get('/v1/projects')).projects
- if(!selectedProject)selectedProject=names[0]||''
- if(!names.includes(selectedProject)){
+ if(selectedProject&&!names.includes(selectedProject)){
    snapshot='';projects=names;all=[];knowledge=[];materials=[];loaded=true;failed=!!selectedProject;render();return
  }
- const [runs,m,k]=await Promise.all([pages('/v1/runs','runs'),get(scoped('/v1/materials')),pages('/v1/knowledge','entries')])
+ // A project filters lists, never the executions belonging to a session.
+ const scope=names
+ const results=await Promise.all(scope.map(async project=>{
+  const [runs,docs,entries]=await Promise.all([pages('/v1/runs','runs',project),
+   get(scoped('/v1/materials',project)),selectedProject&&project!==selectedProject?[]:pages('/v1/knowledge','entries',project)])
+  return {runs,docs,entries:entries.map(entry=>({...entry,project}))}
+ }))
+ const newest=(a,b)=>b.occurred-a.occurred
+ const runs=results.flatMap(x=>x.runs)
+ if(scope.length>1)runs.sort(newest)
+ const m=results.flatMap(x=>x.docs),k=results.flatMap(x=>x.entries).sort(newest)
  const sample=runs.find(active)
  if(sample)clockOffset=sample.asOf-performance.now()
  // Polling advances the clocks without remounting the graph or losing the current selection.
@@ -400,7 +411,7 @@ function overviewBody(){
  }).join('')}${runHistory()}<div class="foot">只读快照 · 请在 Codex 中处理确认和重试</div>`
 }
 function sameSession(){
- const session=focusRun.sessionId;go(1,true);filters.query=session;render()
+ const session=focusRun.sessionId;selectedProject='';go(1,true);filters.query=session;render();refresh()
 }
 function previous(){
  const t=focusRun;viewDemand(all.find(p=>p.device===t.device&&p.run===t.previousRun&&p.project===t.project))

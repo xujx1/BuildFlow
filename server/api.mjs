@@ -81,14 +81,28 @@ function deviceGrants(env){
  return grants
 }
 async function write(req,env){
- const key=req.headers.get('x-buildflow-key')
- if(!key||key.length<32||key.length>150)return error(401)
- const auth=deviceGrants(env)[await digest(key)]
- if(!auth||!id(auth.device)||!auth.owner||auth.skill!=='buildflow')return error(401)
+ let auth
+ if(env.BF_PRIVATE_SITE_HOST){
+  // The owner-only Sites gateway has authenticated the request and consumed
+  // the workspace bearer. Never use body fields to establish user identity.
+  const url=new URL(req.url)
+  if(url.protocol!=='https:'||url.host!==env.BF_PRIVATE_SITE_HOST||!url.hostname.endsWith('.chatgpt.site'))return error(401)
+  if(req.headers.has('origin')&&req.headers.get('origin')!==url.origin)return error(403)
+  const device=req.headers.get('x-buildflow-device')||'Codex-Mac'
+  if(!id(device))return error(400)
+  auth={owner:'primary',device}
+ }else{
+  // Local adapters and earlier installations do not have private Sites ingress.
+  const key=req.headers.get('x-buildflow-key')
+  if(!key||key.length<32||key.length>150)return error(401)
+  auth=deviceGrants(env)[await digest(key)]
+  if(!auth||!id(auth.device)||!auth.owner||auth.skill!=='buildflow'||!id(auth.project))return error(401)
+ }
  if(!req.headers.get('content-type')?.startsWith('application/json'))return error(415)
  if(+req.headers.get('content-length')>4096)return error(413)
  let e
  try{const body=await req.text();if(body.length>4096)return error(413);e=JSON.parse(body)}catch{return error(400)}
+ if(env.BF_PRIVATE_SITE_HOST)auth.project=e?.payload?.project
  if(!valid(e,auth.project))return error(400)
  if(e.payload.kind==='trace'&&e.payload.traceId!==await executionTrace(e.payload.sessionId,auth.project,e.run))return error(400)
  // ':' cannot occur in a wire run ID. Continue existing unprefixed runs in place.
@@ -165,7 +179,7 @@ async function present({origin,receipt,sessionCount,...r},base,clock){
 async function read(url,env,owner){
  const db=env.DB
  const params=url.searchParams
- const names=new Set(Object.values(deviceGrants(env)).filter(d=>d.owner===owner&&d.skill==='buildflow').map(d=>d.project))
+ const names=new Set(Object.values(env.BF_PRIVATE_SITE_HOST?{}:deviceGrants(env)).filter(d=>d.owner===owner&&d.skill==='buildflow').map(d=>d.project))
  const seen=await db.prepare("SELECT DISTINCT json_extract(payload,'$.project') project FROM events WHERE owner=?").bind(owner).all()
  for(const d of seen.results)if(id(d.project))names.add(d.project)
  if(url.pathname==='/v1/projects')return send({projects:[...names].sort()})

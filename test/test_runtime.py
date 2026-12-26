@@ -124,3 +124,30 @@ class RuntimeTest(unittest.TestCase):
                 self.assertRaises(ValueError,active.bind_site,run)
             with patch.object(vault,'config',return_value=dict(cfg,device_key='b'*32)):
                 self.assertRaises(ValueError,flow.runtime(self.root,'task','Pilot').bind_site,run)
+
+    def test_workspace_site_from_personal_feed_no_device_registration(self):
+        feed=self.root/'feed'
+        feed.mkdir()
+        root=self.root/'AnotherProject'
+        (root/'.buildflow').mkdir(parents=True)
+        (root/'.buildflow/feed.json').write_text(json.dumps(str(feed)))
+        credentials={}
+        def chain(k,value=None):
+            if value:credentials[k]=value
+            return credentials.get(k)
+        with patch.dict(os.environ,{},clear=True),patch.object(sys,'platform','darwin'),patch.object(vault,'keychain',side_effect=chain):
+            vault.save_workspace(feed,'https://private.chatgpt.site','test-site-access')
+            c=flow.runtime(root,'thread','AnotherProject')
+            run=c.start('buildflow')
+            c.stage(run,0,'running')
+            self.assertTrue(c.permitted(run,0))
+            self.assertIsNone(c.service)
+            with patch('urllib.request.build_opener') as mock:
+                response=mock.return_value.open.return_value.__enter__.return_value
+                response.read.return_value=b'{"accepted":true}'
+                self.assertEqual(c.flush(run),0)
+                req=mock.return_value.open.call_args.args[0]
+                self.assertNotIn('X-buildflow-key',req.headers)
+                self.assertNotIn('test-site-access',req.data.decode())
+                self.assertEqual(req.get_header('Oai-sites-authorization'),'Bearer test-site-access')
+            self.assertFalse(flow.runtime(self.root,'thread','Anything').sender)

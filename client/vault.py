@@ -29,6 +29,28 @@ def keychain(key, value=None, delete=False):
         if data:sec.SecKeychainItemFreeContent(None,data)
         if item:cf.CFRelease(item)
 
+def workspace_account(feed):
+    return hashlib.sha256(('site-workspace:'+str(pathlib.Path(feed).resolve(strict=True))).encode()).hexdigest()
+
+def save_workspace(feed,url,access):
+    if not re.fullmatch(r'https://[a-z0-9-]+(?:\.[a-z0-9-]+)*\.chatgpt\.site',url) or not access:
+        raise ValueError('Expected a private Sites endpoint')
+    entry=workspace_account(feed)
+    raw=json.dumps(dict(url=url,access=access)).encode()
+    keychain(entry,raw)
+    if keychain(entry)!=raw:raise OSError('Workspace keychain readback failed')
+
+def workspace(root):
+    feed=pathlib.Path(root)/'.buildflow'/'feed.json'
+    if sys.platform!='darwin' or not feed.is_file() or feed.is_symlink():return None
+    source=pathlib.Path(json.loads(feed.read_text()))
+    if not source.is_absolute() or not source.is_dir():return None
+    raw=keychain(workspace_account(source))
+    if not raw:return None
+    cfg=json.loads(raw)
+    if set(cfg)!={'url','access'} or not cfg['access']:raise ValueError('Invalid workspace site')
+    return cfg
+
 def config(root,project):
     key=account(root,project)
     marker=pathlib.Path(root)/'.local'/('keychain-'+key)
@@ -57,10 +79,15 @@ def store(root,project,cfg):
 
 if __name__=='__main__':
     p=argparse.ArgumentParser()
-    p.add_argument('command',choices=['save','status','remove'])
+    p.add_argument('command',choices=['save','status','remove','workspace'])
     p.add_argument('--root',type=pathlib.Path,default=pathlib.Path.cwd())
     p.add_argument('--project',default='BuildFlow')
     a=p.parse_args()
+    if a.command=='workspace':
+        data=json.load(sys.stdin)
+        save_workspace(a.root,data['url'],data['access'])
+        print('Workspace configured')
+        sys.exit(0)
     if a.command=='save':store(a.root,a.project,json.loads(input()))
     elif a.command=='remove':store(a.root,a.project,None)
     cfg=config(a.root,a.project)

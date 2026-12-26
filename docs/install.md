@@ -24,7 +24,7 @@
 ```sh
 FEED="$HOME/.buildflow-releases"
 PROJECT="$HOME/Projects/ExampleSite"
-python3 -B client/installer.py pack --feed "$FEED" --version 1.4.1
+python3 -B client/installer.py pack --feed "$FEED" --version 1.4.2
 python3 -B client/installer.py install --feed "$FEED" --root "$PROJECT"
 python3 -B client/installer.py status --root "$PROJECT"
 ```
@@ -37,7 +37,7 @@ python3 -B client/installer.py status --root "$PROJECT"
 ./.buildflow/run --project ExampleSite start --skill buildflow --mode standard --goal '制作合成图书看板'
 ```
 
-项目标识应匹配已授权的设备配置，任务标识由宿主提供。站点写入、观测和飞书归档需单独为该工作区授权。无设备配置时可以本机运行和保留队列。不要将其他项目的凭据或运行目录复制过来。
+项目代号用来标注需求来源，任务标识由宿主提供。使用同一发行目录的项目共用个人站点连接，无须登记设备或项目。没有站点连接时保留本机队列。Langfuse 和飞书仍需单独配置。不要复制其他项目的运行目录。
 
 ## 更新和回退
 
@@ -61,13 +61,13 @@ rollback 需要曾成功切换到新版本。回退到前一可用版本后暂�
 
 ## 离线任务首次接入站点
 
-仅安装客户端时不会自动取得项目授权。每个项目和设备需要独立生成的设备密钥，在个人钥匙串中保存。服务端支持原有 BF_DEVICES 配置，也可以单独增加一条名称为 BF_DEVICE_ 加密钥 SHA-256 小写十六进制摘要的秘密环境变量，值为包含 device、owner、project 和 skill 的单个授权对象。不同项目不能复用设备密钥。原有配置优先。部署时保留原站点的私有访问范围。
+在 macOS 上，对本人维护的发行目录运行一次 `python3 -B client/vault.py workspace --root "$FEED"`。通过受保护的标准输入传入仅含 url 和 access 的 JSON，分别对应本人私有站点地址和 Sites 访问凭据。凭据存入个人钥匙串，勿写入代码、命令行、日志或发行包。已有项目连接优先，新的安装从同一发行目录读取共享连接。仅明确启用 BuildFlow 技能的任务上报。
 
-在原技能会话运行 status RUN，查看 delivery.site 和 delivery.pending。unconfigured 表示没有配置设备，unbound 表示该执行没有匹配当前地址和设备。首次补报前核对运行编号、项目和目标站点。使用下列命令时将示例代号替换为当前项目与真实执行编号。
+在原技能会话运行 status RUN，查看 delivery.site 和 delivery.pending。unconfigured 表示没有配置站点，unbound 表示本次执行未绑定当前连接。首次补报前核对运行编号、项目和目标站点。使用下列命令时将示例代号替换为当前项目与真实执行编号。
 
 ```sh
 ./.buildflow/run --project ExampleSite bind-site RUN
 ./.buildflow/run --project ExampleSite flush-site RUN
 ```
 
-bind-site 仅允许原项目和原会话为从未绑定过站点、从未发送的执行指定首次目的地并补报。它不改变历史事件，不重新打开已完成任务，不启用 Langfuse。若网络中断，仅用 flush-site 重试。站点确认每条事件后才减少待发数。只有站点返回 delivered 且待发数为零，才能认定已确认送达。浏览器应在项目选择器切换到对应项目。
+bind-site 仅允许原项目和原会话为从未绑定过站点、从未发送的执行指定首次目的地并补报。它不改变历史事件，不重新打开已完成任务，不启用 Langfuse。若网络中断，仅用 flush-site 重试。站点确认每条事件后才减少待发数。只有站点返回 delivered 且待发数为零，才能认定已确认送达。打开 /?view=overview 查看所有项目的需求，按需筛选项目。

@@ -681,7 +681,7 @@ class Engine:
         view = {k: d[k] for k in ('run', 'project', 'product', 'mode', 'category', 'previous', 'knowledge', 'questions')}
         view['delivery'] = self.client.delivery(d['run'])
         if view['delivery']['site'] in ('unconfigured','unbound'):
-            view['delivery']['warning']='站点未配置或未绑定本次执行。事件仅保存在本机。请核对项目设备授权。'
+            view['delivery']['warning']='站点未配置或未绑定本次执行。事件仅保存在本机。请核对工作区站点连接。'
         view['review_required'] = d.get('review_required', False)
         view['knowledge_index']=d.get('knowledge_index',dict(status='disabled'))
         view['openspec'] = d.get('openspec', dict(status='disabled'))

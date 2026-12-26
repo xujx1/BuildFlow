@@ -24,3 +24,20 @@ test('rotated device keys, skill markers, and per-origin write limit', async()=>
  assert.equal(response.status,429)
  env.DB.close()
 })
+
+test('private Sites ingress accepts new project names without a device registry',async t=>{
+ const DB=database(':memory:')
+ t.after(()=>DB.close())
+ const env={DB,BF_PRIVATE_SITE_HOST:'private.chatgpt.site',BF_DEVICES:'{}'}
+ const post=(project,host='private.chatgpt.site',skill='buildflow')=>worker.fetch(new Request('https://'+host+'/v1/events',{
+  method:'POST',headers:{'content-type':'application/json','x-buildflow-device':'Laptop','cf-connecting-ip':'flat'},
+  body:JSON.stringify({skill,run:'example',seq:1,occurred:1500,payload:{kind:'stage',project,stage:2,attempt:1,mode:'standard',state:'running'}})
+ }),env)
+ assert.equal((await post('A')).status,201)
+ assert.equal((await post('B')).status,201)
+ assert.equal((await post('Lab','foreign.chatgpt.site')).status,401)
+ assert.equal((await post('A','private.chatgpt.site','other')).status,400)
+ assert.equal((await post('../A')).status,400)
+ const res=await worker.fetch(new Request('https://private.chatgpt.site/v1/projects'),env)
+ assert.equal(res.status,401)
+})

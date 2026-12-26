@@ -311,7 +311,11 @@ class Flow:
 def sender(config):
     url=config['url'].rstrip('/')
     if not re.fullmatch(r'https://[a-z0-9-]+(?:\.[a-z0-9-]+)*\.chatgpt\.site|http://127\.0\.0\.1:[0-9]+',url):raise ValueError('Invalid Site')
-    headers={'Content-Type':'application/json','X-BuildFlow-Key':config['device_key']}
+    headers={'Content-Type':'application/json'}
+    if config.get('access'):
+        headers['X-BuildFlow-Device']='Codex-Mac' if sys.platform=='darwin' else 'Codex'
+    elif config.get('device_key'):
+        headers['X-BuildFlow-Key']=config['device_key']
     if config.get('access'):
         if not url.startswith('https://'):raise ValueError('Service token only for hosted site')
         headers['OAI-Sites-Authorization']='Bearer '+config['access']
@@ -322,7 +326,7 @@ def sender(config):
     return post
 
 def runtime(root,thread=None,project='BuildFlow'):
-    from vault import config
+    from vault import config,workspace
     folder=pathlib.Path(root).resolve()/'.local'
     task=thread or os.getenv('CODEX_THREAD_ID') or os.getenv('BF_TASK')
     if not task:raise ValueError('Explicit BuildFlow task scope required')
@@ -330,15 +334,20 @@ def runtime(root,thread=None,project='BuildFlow'):
     binding=folder/'project.json'
     if binding.is_symlink() or (binding.exists() and json.loads(binding.read_text()).get('project')!=project):
         raise ValueError('Project does not match this workspace')
-    cfg=config(root,project) if not os.getenv('BF_KEY') else None
+    cfg=None
+    if not os.getenv('BF_KEY') and not os.getenv('BF_SITE_ACCESS'):
+        cfg=config(root,project) or workspace(root)
     if not cfg:
         cfg=dict(url=os.getenv('BF_URL','http://127.0.0.1:48763'),device_key=os.getenv('BF_KEY',''),access=os.getenv('BF_SITE_ACCESS'))
         if os.getenv('BF_METRICS')=='1' and all(os.getenv(k) for k in ('LANGFUSE_PUBLIC_KEY','LANGFUSE_SECRET_KEY')):
             cfg['lf']=[os.environ['LANGFUSE_PUBLIC_KEY'],os.environ['LANGFUSE_SECRET_KEY']]
     service=Service(cfg['lf']) if cfg.get('lf') else None
-    client=Flow(folder,task,sender(cfg) if cfg['device_key'] else None,service.observe if service else None,project)
+    # Retain the old local route fingerprint for installed clients. It is never
+    # sent to private Sites. New installations need only their shared site access.
+    binding_key=cfg.get('device_key') or cfg.get('access')
+    client=Flow(folder,task,sender(cfg) if binding_key else None,service.observe if service else None,project)
     client.service=service
-    site=hashlib.sha256((cfg['url'].rstrip('/')+'\n'+cfg['device_key']).encode()).hexdigest() if cfg['device_key'] else None
+    site=hashlib.sha256((cfg['url'].rstrip('/')+'\n'+binding_key).encode()).hexdigest() if binding_key else None
     client.route=(site,service.namespace if service else None)
     client.background=bool(client.sender or service) and os.getenv('BF_FOREGROUND')!='1'
     return client
