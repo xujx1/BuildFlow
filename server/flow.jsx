@@ -23,150 +23,199 @@ function Icon({symbol,size=17}){
  return <svg aria-hidden="true" width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.85" strokeLinejoin="round" strokeLinecap="round"><path d={glyph[symbol]||paths[symbol]}/></svg>
 }
 const stateNames={done:'已完成',completed:'已完成',failed:'异常',waiting:'待确认',running:'执行中',skipped:'已跳过',unknown:'未采集',idle:'未开始',evidence:'有历史资料'}
-const done=s=>s==='done'||s==='completed'
-function Stage({data,sourcePosition,targetPosition}){
- const {stage,name,status,docs,short,label,attempt,elapsed,clockStart}=data
- const showTime=done(status)&&elapsed
- const title=label||stateNames[status]
- return <div className={'bf-card bf-'+status+(attempt?' bf-measured':'')}>
-  {stage>0&&<Handle position={targetPosition} type="target"/>}
-  <div className="bf-card-title"><span className="bf-icon"><Icon symbol={stage} size={19}/></span><strong>{short||name}</strong><span className="bf-num">{attempt>1?'第'+attempt+'轮':String(stage+1).padStart(2,'0')}</span></div>
-  <div className="bf-meta"><span className="bf-status" title={title}>{done(status)?<Icon symbol="ok" size={14}/>:<i/>}{showTime?elapsed:title}</span>
-  {docs>0&&<span className="bf-doc" title={docs+(data.demo?' 份演示产物':' 份本轮已核验产物')}><Icon symbol="doc" size={14}/>{docs}</span>}</div>
-  {elapsed&&!showTime&&<div className="bf-stage-data"><span data-start-ms={clockStart}>{elapsed}</span></div>}
-  {stage<8&&<Handle position={sourcePosition} type="source"/>}
+function Stage({data:d,sourcePosition,targetPosition}){
+ return <div className={'bf-card bf-'+d.status+(d.hot?' hot':'')}>
+  {d.stage>0&&<Handle position={targetPosition} type="target"/>}
+  <div className="bf-row"><code>S{d.stage}</code><span className="bf-tag">{d.label||stateNames[d.status]}</span></div>
+  <strong>{d.name}</strong>
+  <div className="bf-row bf-foot">
+   <span>{d.past&&<small title="取自更早的执行">历史 </small>}{d.version?'v'+d.version:d.attempt?'第 '+d.attempt+' 轮':'—'}</span>
+   {d.docs>0&&<span className="bf-doc" title="已核验产物"><Icon symbol="doc" size={13}/>{d.docs}</span>}
+   {d.trace&&<a className="nodrag nopan" href={d.trace} target="_blank" rel="noopener noreferrer"
+     title="查看该节点所属执行的 Trace" aria-label={d.name+' Trace'} onClick={e=>e.stopPropagation()}>Trace ↗</a>}
+  </div>
+  {d.stage<8&&<Handle position={sourcePosition} type="source"/>}
  </div>
 }
 const types={stage:Stage}
 const {Left,Right,Bottom,Top}=Position
-const preferred={padding:{top:'24px',bottom:'62px',left:'4%',right:'4%'},maxZoom:1.2,minZoom:0.35}
-function layout(data,dense,mobile,places){
- const cols=dense?3:5
- const detailed=data.some(d=>d.attempt!=null)
- const w=mobile?134:204,h=detailed?108:mobile?98:102
- const x=w+(mobile?detailed?20:26:52),y=h+(mobile?detailed?26:40:detailed?45:65)
- const nodes=data.map((d,i)=>{
-  const row=Math.floor(i/cols), col=i%cols,rev=row%2
-  const px=(rev?cols-1-col:col)*x
-  return {id:String(i),type:'stage',position:places[i]||{x:px,y:row*y},
-   data:{...d,stage:i,short:mobile?d.compact:null},width:w,height:h,
-   targetPosition:col===0?Top:rev?Right:Left,sourcePosition:col===cols-1?Bottom:rev?Left:Right,
-   ariaLabel:[d.name,d.label||stateNames[d.status],d.attempt>1?'第'+d.attempt+'轮':'',d.docs?d.docs+(d.demo?' 份演示产物':' 份本轮已核验产物'):''].filter(Boolean).join(' · ')}
+function layout(stages,narrow,positions,hot){
+ // Keep BuildFlow's serial dependencies, including the separate prototype stage.
+ const coordinates=[[0,0],[0,2],[1,1],[2,1],[3,0],[3,2],[4,1],[5,1],[6,1]]
+ const nodes=stages.map((d,i)=>{
+  const row=Math.floor(i/3),col=i%3
+  const [x,y]=narrow?[col===1?1:row%2?2-col:col,row]:coordinates[i]
+  const sourcePosition=narrow?(col===2?Bottom:row%2?Left:Right):[0,4].includes(i)?Bottom:Right
+  const targetPosition=narrow?(!col?Top:row%2?Right:Left):[1,5].includes(i)?Top:Left
+  return {id:String(i),type:'stage',width:168,height:116,sourcePosition,targetPosition,
+   position:positions[i]||{x:x*(narrow?212:216),y:y*(narrow?190:98)},
+   data:{...d,stage:i,hot:hot?.fromStage===i||hot?.stage===i},ariaLabel:d.name+' · '+(d.label||stateNames[d.status])}
  })
- const edges=data.slice(1).map((d,i)=>{
-  const connected=done(data[i].status)&&!['unknown','idle','skipped','evidence','stale'].includes(d.status)
-  const color=connected?'#149c87':'#9faec4'
-  return {id:'link'+i,source:String(i),target:String(i+1),type:'smoothstep',animated:d.status==='running',
-   style:{stroke:color,strokeWidth:connected?2.3:1.8,strokeDasharray:connected?'':'5 4'},
-   markerEnd:{type:MarkerType.ArrowClosed,color,width:16,height:16}}
- })
+ const edges=stages.slice(1).map((d,i)=>({
+  id:'flow-'+i,source:String(i),target:String(i+1),animated:d.status==='running',
+  style:{stroke:'#7c94b5',strokeWidth:2.2},markerEnd:{type:MarkerType.ArrowClosed,color:'#7c94b5',width:14,height:14}
+ }))
  return {nodes,edges}
 }
-function Actions({reset,wide,toggle}){
- const {zoomIn,zoomOut,fitView}=useReactFlow()
- const {zoom}=useViewport()
- function btn(label,icon,fn){
-  return <button title={label} aria-label={label} onClick={fn}><Icon symbol={icon}/></button>
+function routesFor(records){
+ const groups=new Map()
+ for(const r of records){
+  const key=r.fromStage+'-'+r.stage
+  if(!groups.has(key))groups.set(key,{key,fromStage:r.fromStage,stage:r.stage,list:[]})
+  groups.get(key).list.push(r)
  }
- return <div className="bf-ctrl">
- {btn('缩小','minus',()=>zoomOut({duration:140}))}<span>{Math.round(zoom*100)}%</span>{btn('放大','plus',()=>zoomIn({duration:140}))}
- {btn('适应画布','fit',()=>fitView({...preferred,duration:200}))}
- {btn('恢复节点布局','reset',reset)}
- {btn(wide?'退出大图':'展开大图',wide?'shrink':'expand',toggle)}
- </div>
+ return [...groups.values()].map(r=>({...r,title:`S${r.fromStage} → S${r.stage} · ${r.list.length} 次`}))
 }
-// Route return arrows in the gutters, independently of the forward connectors.
-function returnPath(a,b){
- const x=a.position.x+a.width/2,y=a.position.y
- const u=b.position.x+b.width/2,v=b.position.y
- if(a===b)return `M${x-22} ${y} c0 -24 44 -24 44 -3`
- if(Math.abs(y-v)<a.height/2)return `M${x+22} ${y} v-18 H${u-22} V${v-2}`
- const dir=y>v?-1:1
- const start=y+(dir>0?a.height:0),end=v+(dir<0?b.height:0)
- if(Math.abs(x-u)<a.width/2)return `M${x-30} ${start} V${end-dir*2}`
- const lane=start+dir*12,exit=end-dir*12
- const left=Math.min(a.position.x,b.position.x)-10
- return `M${x-16} ${start} V${lane} H${left} V${exit} H${u-16} V${end-dir*3}`
+function routeGeometry(nodes,r,lanes){
+ const a=nodes[r.fromStage],b=nodes[r.stage]
+ const center=node=>node.position.x+node.width/2
+ const bottom=node=>node.position.y+node.height
+ const minY=Math.min(...nodes.map(n=>n.position.y)),maxY=Math.max(...nodes.map(bottom))
+ const low=a.position.y+b.position.y>minY+maxY-a.height
+ const side=low?1:-1,port=n=>low?bottom(n):n.position.y
+ let x=center(a),u=center(b)
+ if(Math.abs(x-u)<55){x+=48;u-=48}
+ const y=port(a),v=port(b)
+ const lane=lanes[low?'bottom':'top']++
+ const track=(low?maxY:minY)+side*(42+lane*40)
+ // When the endpoints face opposite ways, walk around their column in the gap.
+ function leg(node,px,py,offset){
+  const blocked=nodes.some(n=>n!==node&&px>n.position.x&&px<n.position.x+n.width&&(n.position.y-node.position.y)*side>0)
+  const edge=blocked?node.position.x+(offset?node.width+17:-17):px
+  return [[px,py],[px,py+side*18],[edge,py+side*18],[edge,track]]
+ }
+ const end=leg(b,u,v+side*4,false)
+ const points=[...leg(a,x,y,true),...end.reverse()]
+ const labelX=(x+u)/2
+ return {...r,x,y,track,labelX,path:points.map(([a,b],i)=>(i?'L':'M')+a+' '+b).join(' ')}
 }
-function ReturnPaths({nodes,items}){
- return <ViewportPortal><svg className="bf-loops" width="1" height="1" aria-hidden="true">
- {['human','ai','unknown'].map(source=><marker key={source} id={'arrow-'+source} viewBox="0 0 10 10" refX="9" refY="5" markerWidth="5" markerHeight="5" orient="auto">
-  <path className={'bf-'+source} fill="currentColor" d="M0 0L10 5L0 10Z"/>
- </marker>)}
- {items.map((e,i)=><path key={i} className={'bf-return bf-'+e.source} d={returnPath(nodes[e.fromStage],nodes[e.stage])}
-  fill="none" stroke="currentColor" strokeWidth="2.4" strokeDasharray="6 4" markerEnd={'url(#arrow-'+e.source+')'}/>)}
+function Routes({paths,open,leave}){
+ return <ViewportPortal><svg width="1" height="1" className="bf-loops">
+ <marker id="bf-tip" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="4.5" markerHeight="4.5" orient="auto"><path fill="#dc5e18" d="M0 0L10 5L0 10Z"/></marker>
+ {paths.map(r=><g key={r.key} role="button" className="bf-route nopan" tabIndex={0} aria-label={r.title}
+  onMouseEnter={e=>open(r,e)} onMouseLeave={leave} onFocus={e=>open(r,e)} onBlur={leave}
+  onClick={e=>{e.stopPropagation();open(r,e,true)}} onKeyDown={e=>{if(['Enter',' '].includes(e.key)){e.preventDefault();open(r,e,true)}}}>
+   <path d={r.path} stroke="transparent" strokeWidth="18" fill="none"/>
+   <path className="bf-return" d={r.path} stroke="#df6019" strokeWidth="3" strokeDasharray="8 5" fill="none" markerEnd="url(#bf-tip)"/>
+   <circle cx={r.x} cy={r.y} r="4.5" fill="#df6019"/>
+   <rect x={r.labelX-72} y={r.track-16} width="144" height="32" rx="16" fill="#fff3e6" stroke="#da5b11"/>
+   <text x={r.labelX} y={r.track+5} textAnchor="middle" fontWeight="600" fontSize="15" fill="#99400e">{r.title}</text>
+ </g>)}
  </svg></ViewportPortal>
 }
-function History({item,visible,toggle}){
- const {rows,returns}=item
- const selected=useRef(null)
- useEffect(()=>{const btn=selected.current;if(btn)btn.parentElement.scrollLeft=Math.max(0,btn.offsetLeft-6)},[item.key])
- if(rows.length<2&&!returns.length)return null
- return <div className="bf-history">
-  <div className="bf-switch">
-  {rows.length>1&&<div className="bf-runs" aria-label="切换执行">{rows.map((r,i)=>
-   <button key={i} ref={r.selected?selected:null} aria-pressed={r.selected} onClick={r.choose} disabled={r.selected}>
-    {r.name}{!r.selected&&r.count?' · 回退 '+r.count:''}<small>{r.time}</small>
-   </button>)}</div>}
-  {returns.length>0&&<button className="bf-toggle" aria-expanded={visible} onClick={toggle}>↶ 回退路径 · {returns.length} {visible?'⌃':'⌄'}</button>}
-  </div>
-  {visible&&<div className="bf-reasons">{returns.map((r,i)=>
-   <div key={i} className={'bf-'+r.source}>
-    <strong>{r.sourceLabel}</strong><span>{r.cause}{r.inferred?'（路径按顺序推断）':''}</span>
-    <button title="查看退回前的节点" onClick={()=>item.stage(r.fromStage,r.fromAttempt)}>{r.fromLabel}</button> →
-    <button title="查看重做的节点" onClick={()=>item.stage(r.stage,r.attempt)}>{r.toLabel}</button>
-   </div>)}</div>}
+function Reason({r}){
+ return <span><b className={'actor '+r.source}>{r.sourceLabel}</b>{r.cause}{r.inferred?'（按事件顺序推断）':''}</span>
+}
+function History({item}){
+ const {returns:rows,sequence}=item
+ const counts=key=>rows.filter(r=>r.source===key).length
+ return <div className="bf-reasons">
+  <div className="bf-tally"><b>重开 {rows.length} 次</b>跨节点 {rows.filter(r=>r.stage!==r.fromStage).length} 次　人工 {counts('human')} 次 · AI {counts('ai')} 次
+    {counts('unknown')>0&&' · 来源未记录 '+counts('unknown')+' 次'}</div>
+  <div className="bf-stream">{rows.map((r,i)=><div key={i} className="bf-line">
+   <time>{r.time}</time><strong>{r.stage===r.fromStage?'重试':'回退'}　S{r.fromStage} → S{r.stage}</strong><Reason r={r}/>
+   <details><summary>轮次与依据</summary>
+   <button onClick={()=>item.stage(r.fromStage,r.fromAttempt,r.index)}>{r.fromLabel}</button> →
+   <button onClick={()=>item.stage(r.stage,r.attempt,r.index)}>{r.toLabel}</button></details>
+  </div>)}</div>
+  {sequence.length>0&&<details><summary>执行顺序记录</summary><div className="bf-stream">{sequence.map((r,i)=>
+   <button key={i} className="bf-event" onClick={()=>item.stage(r.stage,r.attempt,r.index)}>{r.time}　 S{r.stage} · {item.stages[r.stage].name}　 第 {r.attempt} 轮　 {r.label}</button>)}</div></details>}
  </div>
 }
-function Canvas({item,wide,toggle,visible}){
- const container=useRef(null),places=useRef({})
- const [width,setWidth]=useState(0)
- const [epoch,setEpoch]=useState(0)
- const dense=width<900,mobile=width<550
+function Canvas({item,wide,toggle}){
+ const container=useRef(null),timer=useRef(null)
+ const [size,setSize]=useState({width:0,height:0})
+ const [visible,setVisible]=useState(false),[tip,setTip]=useState(null)
  const flow=useReactFlow()
+ const {zoom}=useViewport()
+ const narrow=size.width<961
  const [positions,setPositions]=useState({})
+ const paths=useMemo(()=>visible?routesFor(item.returns):[],[visible,item])
+ const route=paths.find(r=>r.key===tip?.key)
+ const graph=useMemo(()=>layout(item.stages,narrow,positions,route),[item,narrow,positions,route])
+ const lanes={top:0,bottom:0}
+ const lines=paths.map(r=>routeGeometry(graph.nodes,r,lanes))
+ function hold(){clearTimeout(timer.current)}
+ function hide(){hold();setTip(null)}
+ function leave(){hold();timer.current=setTimeout(()=>setTip(t=>t?.pin?t:null),230)}
+ function open(r,e,pin=false){
+  hold()
+  const rect=e.currentTarget.querySelector('rect').getBoundingClientRect(),box=container.current.getBoundingClientRect()
+  const w=Math.min(346,box.width-16),x=rect.left-box.left
+  const padding=Math.min(80,Math.max(14,box.width-x-rect.width-w-10))
+  const left=(x+w+rect.width+30<box.width)?x+rect.width+padding:Math.max(8,x-w-50)
+  const top=box.width<600?(rect.top-box.top>box.height/2?6:box.height-192):Math.max(8,Math.min(box.height-200,rect.top-box.top-8))
+  setTip(prev=>({key:r.key,left,top,pin:pin||Boolean(prev?.pin&&prev.key===r.key)}))
+ }
  useEffect(()=>{
-  const observer=new ResizeObserver(entries=>setWidth(Math.round(entries[0].contentRect.width)))
+  const observer=new ResizeObserver(([entry])=>{const {width,height}=entry.contentRect;if(width&&height)setSize(prev=>prev.width===width&&prev.height===height?prev:{width,height})})
   observer.observe(container.current)
-  return ()=>observer.disconnect()
+  return ()=>{observer.disconnect();hold()}
  },[])
+ useEffect(()=>{setPositions({});hide()},[narrow])
  useEffect(()=>{
-  places.current={};setPositions({});setEpoch(e=>e+1)
- },[dense,mobile])
+  const close=e=>{
+   if(e.key!=='Escape'||document.querySelector('dialog[open]'))return
+   if(tip)hide()
+   else if(wide)toggle()
+   else setVisible(false)
+  }
+  window.addEventListener('keydown',close)
+  return ()=>window.removeEventListener('keydown',close)
+ },[tip,wide,toggle])
+ function fit(reset=false){
+  const points=reset?layout(item.stages,narrow,{},null).nodes:graph.nodes
+  const x=Math.min(...points.map(n=>n.position.x)),y=Math.min(...points.map(n=>n.position.y))-lanes.top*40-(lanes.top?25:0)
+  const w=Math.max(...points.map(n=>n.position.x+n.width))-x
+  const h=Math.max(...points.map(n=>n.position.y+n.height))-y+lanes.bottom*40+(lanes.bottom?25:0)
+  const z=Math.min(1.16,(size.width-26)/w,(size.height-28)/h)
+  flow.setViewport({x:(size.width-w*z)/2-x*z,y:(size.height-h*z)/2-y*z,zoom:z})
+ }
  useEffect(()=>{
-  if(!width)return
-  const handle=requestAnimationFrame(()=>flow.fitView({...preferred,padding:mobile?{top:'22px',bottom:'58px',left:'3%',right:'3%'}:preferred.padding}))
-  return ()=>cancelAnimationFrame(handle)
- },[width,wide,epoch])
- const graph=useMemo(()=>layout(item.stages,dense,mobile,positions),[item,dense,mobile,positions])
- return <div className="bf-canvas" ref={container}>
- {width>0&&<ReactFlow {...graph} nodeTypes={types} fitView fitViewOptions={{...preferred,padding:mobile?{top:'22px',bottom:'58px',left:'3%',right:'3%'}:preferred.padding}} minZoom={0.32} maxZoom={2}
+  if(!size.width)return
+  const id=requestAnimationFrame(()=>fit())
+  return ()=>cancelAnimationFrame(id)
+ },[size,lanes.top,lanes.bottom])
+ function ctrl(label,icon,action){
+  return <button title={label} aria-label={label} onClick={action}>{icon?<Icon symbol={icon}/>:label}</button>
+ }
+ return <>
+ <div className="bf-bar"><strong>执行状态</strong><span>交付依赖</span>
+ {lines.length>0&&<span className="bf-dashed">节点回退</span>}
+ {item.inline&&<button className="bf-toggle" aria-expanded={visible} onClick={()=>{hide();setVisible(!visible)}}>执行顺序 · 重开 {item.returns.length} 次</button>}
+ <div className="bf-ctrl">
+ {ctrl('缩小','minus',()=>flow.zoomOut())}<span>{Math.round(zoom*100)}%</span>{ctrl('放大','plus',()=>flow.zoomIn())}
+ {ctrl('适应画布',null,()=>fit())}{ctrl('恢复节点布局','reset',()=>{setPositions({});fit(true)})}
+ {ctrl(wide?'退出大图':'展开大图',wide?'shrink':'expand',toggle)}
+ </div></div>
+ <div ref={container} className="bf-canvas">
+ {size.width>0&&<ReactFlow {...graph} nodeTypes={types} minZoom={0.2} maxZoom={2.5}
   nodesConnectable={false} edgesFocusable={false} edgesReconnectable={false} deleteKeyCode={null} zoomOnDoubleClick={false}
-  zoomOnScroll={false} preventScrolling={false} panOnDrag={true} nodeClickDistance={5}
-  onNodeDragStop={(_,node)=>{places.current[node.id]=node.position;setPositions({...places.current})}}
-  onNodesChange={changes=>{if(changes.some(c=>c.type==='position'&&c.position)){
-    for(const c of changes)if(c.type==='position'&&c.position)places.current[c.id]=c.position
-    setPositions({...places.current})
-  }}}
-  onNodeClick={(_,node)=>item.stage(+node.id)}
-  onKeyDown={e=>{const node=e.target.closest('.react-flow__node');if(node&&['Enter',' '].includes(e.key)){e.preventDefault();item.stage(+node.dataset.id)}}}
-  attributionPosition="bottom-left">
-  {visible&&<ReturnPaths nodes={graph.nodes} items={item.returns}/>}
-  <Background color="#cdd7e4" gap={18} size={1.1}/>
-  <Actions wide={wide} toggle={toggle} reset={()=>{places.current={};setPositions({});setEpoch(e=>e+1)}}/>
+  zoomOnScroll={false} preventScrolling={false} nodeClickDistance={5}
+  onPaneClick={hide} onMoveStart={event=>{if(event?.isTrusted)hide()}}
+  onNodesChange={changes=>{
+   const moved=changes.filter(c=>c.type==='position'&&c.position)
+   if(moved.length)setPositions(last=>({...last,...Object.fromEntries(moved.map(c=>[c.id,c.position]))}))
+  }}
+  onNodeClick={(_,node)=>{hide();item.stage(+node.id)}}
+  onKeyDown={e=>{const node=e.target.closest('.react-flow__node');if(node&&!e.target.closest('a')&&['Enter',' '].includes(e.key)){e.preventDefault();item.stage(+node.dataset.id)}}}>
+  <Background color="#cbd8eb" gap={18} size={1.2}/>
+  {lines.length>0&&<Routes paths={lines} open={open} leave={leave}/>}
  </ReactFlow>}
+ {route&&<aside className="bf-tip" style={{left:tip.left,top:tip.top}} onMouseEnter={hold} onMouseLeave={leave}>
+ <header>S{route.fromStage} → S{route.stage} · 重开 {route.list.length} 次<button aria-label="关闭回退详情" onClick={hide}>×</button></header>
+ {route.list.map((r,i)=><div key={i}><time>{r.time}</time><Reason r={r}/></div>)}</aside>}
  </div>
+ {visible&&<History item={item}/>}
+ </>
 }
 function Board({item}){
  const [wide,setWide]=useState(false)
- const [visible,setVisible]=useState(false)
  const focus=item.stages[item.index]
  useEffect(()=>{
   if(!wide)return
-  const close=e=>{if(e.key==='Escape'&&!document.querySelector('dialog[open]'))setWide(false)}
-  window.addEventListener('keydown',close)
   document.body.classList.add('bf-expanded')
-  return ()=>{document.body.classList.remove('bf-expanded');window.removeEventListener('keydown',close)}
+  return ()=>document.body.classList.remove('bf-expanded')
  },[wide])
  return <section className={'box bf-wrap'+(wide?' bf-wide':'')}>
  {!item.inline&&<div className="bf-detailhead">
@@ -181,9 +230,8 @@ function Board({item}){
    <span>需求 Token <b>{item.tokens}</b></span>
   </div>
  </div>}
- {item.inline&&<History item={item} visible={visible} toggle={()=>setVisible(!visible)}/>}
- <ReactFlowProvider><Canvas item={item} visible={visible} wide={wide} toggle={()=>setWide(!wide)}/></ReactFlowProvider>
- <div className="bf-help"><span><Icon symbol="doc" size={15}/>点击节点查看轮次和资料</span>{!item.inline&&<span>最近上报 {item.time}</span>}</div>
+ <div className="bf-heading"><h2>节点与交付物</h2><small>点击节点查看详情，点击 Trace 查看执行链路</small><small>最近更新　{item.time}</small></div>
+ <ReactFlowProvider><Canvas item={item} wide={wide} toggle={()=>setWide(!wide)}/></ReactFlowProvider>
  </section>
 }
 const host=document.createElement('div')

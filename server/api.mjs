@@ -215,7 +215,7 @@ async function present({origin,receipt,sessionCount,...r},base,clock){
  return {...r,steps:Object.fromEntries(Object.entries(r.stageStats).map(([i,p])=>[i,p.state])),evidence:r.evidence?r.evidence.split(',').map(Number):[],
    elapsedMs,asOf:end,traceId,traceUrl:linked?base+'/traces/'+traceId:null,sessionUrl:linked?base+'/sessions/'+r.sessionId:null}
 }
-function recordPath(row,p){
+function recordPath(row,p,occurred){
  // State updates repeat the same transition. Index each attempt only once.
  const key=p.stage+':'+p.attempt
  const seen=row.history.has(key)
@@ -230,7 +230,7 @@ function recordPath(row,p){
   const reasonCode=request?changeCode:prior?.reasonCode
   const source=request||prior?.decision==='rejected'||reasonCode==='rejected'?'human':
    reasonCode==='review'&&prior?.reviewerPassed===false?'ai':'unknown'
-  row.returns.push({fromStage,fromAttempt,stage:p.stage,attempt:p.attempt,changeCode,source,reasonCode,inferred:!explicit})
+  row.returns.push({occurred,fromStage,fromAttempt,stage:p.stage,attempt:p.attempt,changeCode,source,reasonCode,inferred:!explicit})
  }
  row.history.set(key,p)
  if(!seen)row.previousStep=p
@@ -293,7 +293,7 @@ async function read(url,env,owner){
  const rows=await all(sql+' ORDER BY occurred DESC,device,run LIMIT ? OFFSET ?',...args,limit+1,cursor)
  // Fetch attempts only for visible runs. Limit binds per batch for D1.
  const byRun=new Map(rows.map(row=>[row.device+':'+row.run,row]))
- for(const row of rows)Object.assign(row,{stageStats:{},signals:[],returns:[],history:new Map(),requirementVersion:1})
+ for(const row of rows)Object.assign(row,{stageStats:{},signals:[],returns:[],timeline:[],history:new Map(),requirementVersion:1})
  for(let offset=0;offset<rows.length;offset+=30){
   const batch=rows.slice(offset,offset+30)
   const marks=batch.map(()=>'(?,?,?)').join(',')
@@ -309,7 +309,8 @@ async function read(url,env,owner){
      requirementVersion:row.attemptVersions?.[p.stage+':'+p.attempt]??row.requirementVersion})
     continue
    }
-   recordPath(row,p)
+   recordPath(row,p,e.occurred)
+   row.timeline.push({stage:p.stage,attempt:p.attempt,state:p.state,occurred:e.occurred})
    if(row.lastTime>e.occurred)row.clockError=true
    row.lastTime=e.occurred
    if(p.stage===1&&p.attempt>row.requirementVersion){
