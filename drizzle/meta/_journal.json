@@ -15,6 +15,13 @@
       "when": 1798279222995,
       "tag": "0001_session_titles",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "6",
+      "when": 1798296463861,
+      "tag": "0002_requirement_storage",
+      "breakpoints": true
     }
   ]
 }

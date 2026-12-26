@@ -1,3 +1,4 @@
+import {projectRun,catchUp,recordPath,projectedSummary,requirementPage} from './projection.mjs'
 const send=(body,status=200)=>Response.json(body,{status,headers:{'cache-control':'private, no-store','x-content-type-options':'nosniff'}})
 const error=status=>send({error:status},status)
 const int=(x,min=0)=>Number.isSafeInteger(x)&&x>=min
@@ -167,13 +168,24 @@ async function write(req,env){
   if(archive?.n!==2)return error(409)
  }
  const encoded=JSON.stringify(e.payload,Object.keys(e.payload).sort())
- const result=await env.DB.prepare('INSERT INTO events (owner,device,run,seq,occurred,received,payload) VALUES(?,?,?,?,?,?,?) ON CONFLICT(owner,device,run,seq) DO NOTHING').bind(...pk,e.occurred,Date.now(),encoded).run()
+ const insert=env.DB.prepare('INSERT INTO events (owner,device,run,seq,occurred,received,payload) VALUES(?,?,?,?,?,?,?) ON CONFLICT(owner,device,run,seq) DO NOTHING').bind(...pk,e.occurred,Date.now(),encoded)
+ const writes=[insert]
+ if(e.sessionTitle){
+  // Persist scoped and rollback-compatible titles with the accepted event.
+  // A conflicting replay must not rename either record.
+  const matches='EXISTS (SELECT 1 FROM events WHERE owner=? AND device=? AND run=? AND seq=? AND occurred=? AND payload=?)'
+  const same=[...pk,e.occurred,encoded],title=e.sessionTitle.trim()
+  writes.push(env.DB.prepare(`INSERT INTO session_titles(owner,session,title) SELECT ?,?,? WHERE ${matches}
+   ON CONFLICT(owner,session) DO UPDATE SET title=excluded.title`).bind(auth.owner,e.payload.sessionId,title,...same))
+  writes.push(env.DB.prepare(`INSERT INTO requirements(owner,project,session,title) SELECT ?,?,?,? WHERE ${matches}
+   ON CONFLICT(owner,project,session) DO UPDATE SET title=excluded.title`).bind(auth.owner,auth.project,e.payload.sessionId,title,...same))
+ }
+ const result=writes.length===1?await insert.run():(await env.DB.batch(writes))[0]
  if(!result.meta.changes){
   const prev=await env.DB.prepare('SELECT occurred,payload FROM events WHERE owner=? AND device=? AND run=? AND seq=?').bind(...pk).first()
   if(!prev||prev.occurred!==e.occurred||prev.payload!==encoded)return error(409)
  }
- if(e.sessionTitle)await env.DB.prepare('INSERT INTO session_titles(owner,session,title) VALUES(?,?,?) ON CONFLICT(owner,session) DO UPDATE SET title=excluded.title WHERE title<>excluded.title')
-  .bind(auth.owner,e.payload.sessionId,e.sessionTitle.trim()).run()
+ await projectRun(env.DB,auth.owner,auth.project,storageDevice,pk[2])
  return result.meta.changes?send({accepted:true},201):send({accepted:true,duplicate:true})
 }
 const summary=`WITH raw AS MATERIALIZED (
@@ -215,39 +227,32 @@ async function present({origin,receipt,sessionCount,...r},base,clock){
  return {...r,steps:Object.fromEntries(Object.entries(r.stageStats).map(([i,p])=>[i,p.state])),evidence:r.evidence?r.evidence.split(',').map(Number):[],
    elapsedMs,asOf:end,traceId,traceUrl:linked?base+'/traces/'+traceId:null,sessionUrl:linked?base+'/sessions/'+r.sessionId:null}
 }
-function recordPath(row,p,occurred){
- // State updates repeat the same transition. Index each attempt only once.
- const key=p.stage+':'+p.attempt
- const seen=row.history.has(key)
- const prev=row.previousStep
- const explicit=p.fromStage!=null
- const fromStage=explicit?p.fromStage:prev?.stage,fromAttempt=explicit?p.fromAttempt:prev?.attempt
- const prior=row.history.get(fromStage+':'+fromAttempt)
- const backwards=fromStage>p.stage||fromStage===p.stage&&fromAttempt<p.attempt
- if(!seen&&backwards&&(explicit||prior?.state==='failed'||prior?.state==='superseded')){
-  const changeCode=p.changeCode||(fromStage===p.stage?'retry':'return')
-  const request=['revision','addition'].includes(changeCode)
-  const reasonCode=request?changeCode:prior?.reasonCode
-  const source=request||prior?.decision==='rejected'||reasonCode==='rejected'?'human':
-   reasonCode==='review'&&prior?.reviewerPassed===false?'ai':'unknown'
-  row.returns.push({occurred,fromStage,fromAttempt,stage:p.stage,attempt:p.attempt,changeCode,source,reasonCode,inferred:!explicit})
- }
- row.history.set(key,p)
- if(!seen)row.previousStep=p
-}
 async function read(url,env,owner){
  const db=env.DB
  const params=url.searchParams
  const names=new Set(Object.values(env.BF_PRIVATE_SITE_HOST?{}:deviceGrants(env)).filter(d=>d.owner===owner&&d.skill==='buildflow').map(d=>d.project))
- const seen=await db.prepare("SELECT DISTINCT json_extract(payload,'$.project') project FROM events WHERE owner=?").bind(owner).all()
+ const ready=await catchUp(db,owner).catch(()=>false)
+ const seen=await db.prepare(ready?"SELECT project FROM projects WHERE owner=?":"SELECT DISTINCT json_extract(payload,'$.project') project FROM events WHERE owner=?").bind(owner).all()
  for(const d of seen.results)if(id(d.project))names.add(d.project)
  if(url.pathname==='/v1/projects')return send({projects:[...names].sort()})
  if(!params.has('project')&&names.size>1)return error(400)
  const project=params.get('project')??[...names][0]??''
  if(params.has('project')&&(!id(project)||!names.has(project)))return error(404)
  const all=async(sql,...args)=>(await db.prepare(sql).bind(owner,project,...args).all()).results
+ const reqMatch=url.pathname.match(/^\/v1\/requirements(?:\/([a-zA-Z0-9_:-]{1,128}))?$/)
+ if(reqMatch){
+  if(!ready)return send({pending:true},202)
+  const stage=params.get('stage'),offset=Number(params.get('cursor')||0)
+  if(!int(offset)||stage!==null&&!/^[0-8]$/.test(stage))return error(400)
+  const page=await requirementPage(all,reqMatch[1],stage,offset)
+  return page?send(page):error(404)
+ }
  if(url.pathname==='/v1/materials'){
   const base=owner==='primary'&&project==='BuildFlow'?JSON.parse(env.BF_DOCS||'[]').map(d=>({...d,project})):[]
+  if(ready){
+   const docs=await all('SELECT device,run,stage,attempt,doc,version,sync,url FROM artifacts WHERE owner=? AND project=? ORDER BY received DESC LIMIT 500')
+   return send([...base,...docs.map(({url,...d})=>({kind:'artifact',project,...d,...url?{url}:{}}))])
+  }
   const results=await all(`SELECT device,substr(run,instr(run,':')+1) run,payload FROM (
     SELECT *,row_number() OVER (PARTITION BY device,run,json_extract(payload,'$.stage'),json_extract(payload,'$.attempt'),
      json_extract(payload,'$.doc'),json_extract(payload,'$.version') ORDER BY seq DESC) AS rank
@@ -260,7 +265,9 @@ async function read(url,env,owner){
   const product=params.get('product')||''
   const start=Number(params.get('cursor')||0)
   if(!int(start)||q.length>100||!['','b','c'].includes(product))return error(400)
-  const entries=await all(`SELECT json_extract(payload,'$.kind') kind,seq version,substr(run,instr(run,':')+1) run,device,occurred,json_extract(payload,'$.summary') summary,
+  const entries=await all(ready?`SELECT kind,seq version,run,device,occurred,summary,product,url
+   FROM project_knowledge WHERE owner=? AND project=? AND (?='' OR product=?) AND instr(lower(summary),?)>0
+   ORDER BY occurred DESC,device,run LIMIT 101 OFFSET ?`:`SELECT json_extract(payload,'$.kind') kind,seq version,substr(run,instr(run,':')+1) run,device,occurred,json_extract(payload,'$.summary') summary,
    json_extract(payload,'$.product') product,json_extract(payload,'$.url') url
    FROM events WHERE owner=? AND json_extract(payload,'$.project')=?
    AND json_extract(payload,'$.kind') IN ('knowledge','baseline') AND (?='' OR json_extract(payload,'$.product')=?)
@@ -281,7 +288,7 @@ async function read(url,env,owner){
   return send({events:rows.slice(0,400).map(r=>({...r,payload:JSON.parse(r.payload)})),next:rows.length>400?rows[399].seq:null})
  }
  if(url.pathname!=='/v1/runs')return error(404)
- let sql='SELECT * FROM ('+summary+') WHERE 1=1',args=[]
+ let sql='SELECT * FROM ('+(ready?projectedSummary:summary)+') WHERE 1=1',args=[]
  if(params.has('sessionId')&&!/^bf-[a-f0-9]{32}$/.test(params.get('sessionId')))return error(400)
  for(const key of ['device','project','state','sessionId','product'])if(params.has(key)){sql+=' AND '+key+'=?';args.push(params.get(key))}
  for(const [key,op] of [['from','>='],['to','<']])if(params.has(key)){
@@ -297,6 +304,14 @@ async function read(url,env,owner){
  for(let offset=0;offset<rows.length;offset+=30){
   const batch=rows.slice(offset,offset+30)
   const marks=batch.map(()=>'(?,?,?)').join(',')
+  if(ready){
+   const edges=await all(`WITH scope(owner,project) AS (VALUES (?,?)), page(device,run) AS (VALUES ${batch.map(()=>'(?,?)').join(',')})
+    SELECT device,run,stage,attempt,from_stage fromStage,from_attempt fromAttempt,occurred,kind changeCode,source,reason reasonCode,inferred
+    FROM node_relations JOIN page USING(device,run) JOIN scope USING(owner,project) WHERE kind!='forward' ORDER BY seq`,
+    ...batch.flatMap(t=>[t.device,t.run]))
+   for(const {device,run,inferred,reasonCode,...edge} of edges)
+    byRun.get(device+':'+run).returns.push({...edge,inferred:Boolean(inferred),...reasonCode?{reasonCode}:{}})
+  }
   const phases=await all(`WITH scope(owner,project) AS (VALUES (?,?)), page(device,legacy,scoped) AS (VALUES ${marks})
     SELECT e.device,p.legacy AS run,e.seq,e.occurred,e.payload FROM scope s CROSS JOIN page p CROSS JOIN events e
     WHERE e.owner=s.owner AND e.device=p.device AND e.run IN (p.legacy,p.scoped)
@@ -309,7 +324,7 @@ async function read(url,env,owner){
      requirementVersion:row.attemptVersions?.[p.stage+':'+p.attempt]??row.requirementVersion})
     continue
    }
-   recordPath(row,p,e.occurred)
+   if(!ready)recordPath(row,p,e.occurred)
    row.timeline.push({stage:p.stage,attempt:p.attempt,state:p.state,occurred:e.occurred})
    if(row.lastTime>e.occurred)row.clockError=true
    row.lastTime=e.occurred

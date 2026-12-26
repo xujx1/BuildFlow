@@ -10,7 +10,14 @@ export function database(filename){
   try{db.exec(readFileSync(new URL(file,dir),'utf8'));db.prepare('INSERT INTO versions VALUES(?)').run(file);db.exec('COMMIT')}
   catch(e){db.exec('ROLLBACK');throw e}
  }
- return {close:()=>db.close(),prepare(sql){
+ return {close:()=>db.close(),batch(statements){
+  db.exec('BEGIN IMMEDIATE')
+  try{
+   const results=statements.map(s=>s.run())
+   db.exec('COMMIT')
+   return results
+  }catch(e){db.exec('ROLLBACK');throw e}
+ },prepare(sql){
   const st=db.prepare(sql)
   return {bind(...args){return {run:()=>({meta:st.run(...args)}),first:()=>st.get(...args),all:()=>({results:st.all(...args)})}}}
  }}

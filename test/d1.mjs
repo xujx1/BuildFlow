@@ -40,6 +40,11 @@ for(const {project,device:label,key:token} of devices){
  }
 }
 for(const project of ['BuildFlow','BuildFlow2']){
+ const summary=await (await req('/v1/requirements?project='+project,signed)).json()
+ assert.equal(summary.requirements.find(x=>x.session===sessionId).runs,project==='BuildFlow'?2:1)
+ const detail=await (await req('/v1/requirements/'+sessionId+'?project='+project+'&stage=2',signed)).json()
+ assert.ok(detail.attempts.length&&detail.attempts.every(t=>t.project===project))
+ assert.equal(detail.reviews.length,detail.attempts.length)
  const query='/v1/runs?project='+project+'&sessionId='+sessionId
  const {runs}=await (await req(query,signed)).json()
  assert.equal(runs.length,project==='BuildFlow'?2:1)
