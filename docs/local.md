@@ -34,7 +34,7 @@ python3 -B client/operations.py retry "$RUN"
 
 ## 飞书归档
 
-使用个人身份登录 lark-cli。scripts/codex-buildflow 为当前 Codex 进程配置 buildflow_docs，无须修改全局配置。归档前审阅原创材料，运行 python3 client/approve.py --help 了解登记参数。首次登记指定个人目录，后续沿用。PRD 需提供 --html 与 --preview。每次内容变更指定新版本号。不得向登记工具传入含隐私数据的截图或未核准材料。
+使用个人身份登录 lark-cli。按[安装手册](install.md)接入本地飞书 MCP 插件。旧版 scripts/codex-buildflow 仅为单次进程配置服务，已安装插件时无需叠加使用。归档前审阅原创材料，运行 python3 client/approve.py --help 了解登记参数。首次登记指定个人目录，后续沿用。PRD 需提供 --html 与 --preview。每次内容变更指定新版本号。不得向登记工具传入含隐私数据的截图或未核准材料。
 
 阶段 done 或 completed 时自动匹配登记明细。也可在同一技能会话使用 archive RUN 阶段号。MCP 的 archive_stage_document 仅接受已登记标识。首次写入前记录待核状态，再读回标题、标记和原型附件。若响应中断且没有 URL，先人工核对目标文件夹、恢复定位信息，避免重复上传。授权信息和归档回执放在 .local，不能提交。
 

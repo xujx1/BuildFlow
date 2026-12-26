@@ -85,3 +85,6 @@ select.ctrl.run-select{max-width:325px;font-size:13px}
 .qScroll th{background:#f6f8fc;color:#52647d;font-weight:550}
 .qScroll tbody tr:hover{background:#f2faf8}
 @media(max-width:600px){#qualityReport{padding:14px}.qFacts{grid-template-columns:repeat(2,minmax(0,1fr))}.qFacts b{font-size:14px;overflow-wrap:anywhere}#qualityReport .ctrl{max-width:135px}}
+.demand-name>span:last-child,.openTrace>div{min-width:0}
+.demand-name b,.openTrace b{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden;overflow-wrap:anywhere}
+.demand-title h1{overflow-wrap:anywhere;min-width:0;line-height:1.36}

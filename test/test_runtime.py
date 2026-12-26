@@ -125,6 +125,17 @@ class RuntimeTest(unittest.TestCase):
             with patch.object(vault,'config',return_value=dict(cfg,device_key='b'*32)):
                 self.assertRaises(ValueError,flow.runtime(self.root,'task','Pilot').bind_site,run)
 
+    def test_session_name_uses_exact_thread_and_latest_safe_metadata(self):
+        thread='a'*8+'-'+'b'*4+'-'+'c'*4+'-'+'d'*4+'-'+'e'*12
+        index=self.root/'session_index.jsonl'
+        def entry(id,name):return json.dumps(dict(id=id,thread_name=name))+'\n'
+        with patch.dict(os.environ,{'CODEX_HOME':str(self.root)}):
+            self.assertIsNone(flow.session_title(thread))
+            index.write_text(entry(thread,'旧名称')+entry(thread,'测试 · 开发')+entry('different',thread))
+            self.assertEqual(flow.session_title(thread),'测试 · 开发')
+            index.write_text(entry(thread,'https://example.org/'))
+            self.assertIsNone(flow.session_title(thread))
+
     def test_workspace_site_from_personal_feed_no_device_registration(self):
         feed=self.root/'feed'
         feed.mkdir()

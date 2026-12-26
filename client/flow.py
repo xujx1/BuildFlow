@@ -97,7 +97,14 @@ class Flow:
                 except ValueError:
                     existing=[json.loads(row[0])['payload'] for row in self.db.execute('SELECT event FROM queue WHERE run=? ORDER BY seq',(run,))]
                     match=[e for e in existing if all(e.get(k)==p[k] for k in ('kind','stage','attempt','doc','version'))]
-                    if not match or match[-1].get('sync') not in ('pending','failed'):raise
+                    if not match and p.get('sync')=='pending' and p['version']==1:
+                        from feishu_mcp import authorized,load
+                        cfg=load(self.folder/'approved.json') if (self.folder/'approved.json').is_file() else {}
+                        key=f"{self.project}.{run}.{p['doc']}.{p['attempt']}.v1"
+                        spec=cfg.get('items',{}).get(key,{})
+                        if not (spec.get('late') and spec.get('automatic') and spec.get('stage')==p['stage']
+                                and authorized(cfg,self.folder.parent,self.project,run)):raise
+                    elif not match or match[-1].get('sync') not in ('pending','failed'):raise
             if p['kind'] in ('stage','usage','assessment'):p=dict(p,sessionId=self.session_id)
             if p['kind']=='assessment':
                 from assessment import is_new
@@ -308,7 +315,27 @@ class Flow:
                 with self.db:self.db.execute('UPDATE queue SET '+field+'=1 WHERE id=?',(i,))
         return self.db.execute('SELECT count(*) FROM queue WHERE run=? AND (delivered=0 OR observed=0)',(run,)).fetchone()[0]
 
-def sender(config):
+def session_title(thread):
+    """Read the matching display name only. Never inspect transcripts."""
+    if not thread or not re.fullmatch('[0-9a-fA-F-]{36}',thread):return None
+    path=pathlib.Path(os.environ.get('CODEX_HOME') or pathlib.Path.home()/'.codex')/'session_index.jsonl'
+    if path.is_symlink() or not path.is_file():return None
+    title=None
+    try:
+        with path.open('rb') as file:
+            needle=thread.encode()
+            for line in file:
+                if needle not in line or len(line)>16384:continue
+                try:row=json.loads(line)
+                except (ValueError,UnicodeError):continue
+                if isinstance(row,dict) and row.get('id')==thread:title=row.get('thread_name')
+    except OSError:return None
+    if not isinstance(title,str):return None
+    title=title.strip()
+    if not title or len(title)>160 or re.search(r'[\x00-\x1f\x7f<>/\\@]|https?:|bearer |(?:sk|pk)-|gh[pousr]_|github[_-]pat|token\s*[=:]|secret[_ ]?key|password|[A-Za-z0-9_-]{32}',title,re.I):return None
+    return title
+
+def sender(config,thread=None):
     url=config['url'].rstrip('/')
     if not re.fullmatch(r'https://[a-z0-9-]+(?:\.[a-z0-9-]+)*\.chatgpt\.site|http://127\.0\.0\.1:[0-9]+',url):raise ValueError('Invalid Site')
     headers={'Content-Type':'application/json'}
@@ -320,6 +347,10 @@ def sender(config):
         if not url.startswith('https://'):raise ValueError('Service token only for hosted site')
         headers['OAI-Sites-Authorization']='Bearer '+config['access']
     def post(event):
+        if config.get('access') and event['payload'].get('kind')=='stage' and event['payload'].get('sessionId'):
+            title=session_title(thread)
+            if title and len(json.dumps(dict(event,sessionTitle=title)).encode())<=4096:
+                event=dict(event,sessionTitle=title)
         request=urllib.request.Request(url+'/v1/events',data=json.dumps(event).encode(),headers=headers)
         with urllib.request.build_opener(NoRedirect()).open(request,timeout=6) as resp:
             if json.load(resp).get('accepted') is not True:raise RuntimeError('Not acknowledged')
@@ -345,7 +376,7 @@ def runtime(root,thread=None,project='BuildFlow'):
     # Retain the old local route fingerprint for installed clients. It is never
     # sent to private Sites. New installations need only their shared site access.
     binding_key=cfg.get('device_key') or cfg.get('access')
-    client=Flow(folder,task,sender(cfg) if binding_key else None,service.observe if service else None,project)
+    client=Flow(folder,task,sender(cfg,task) if binding_key else None,service.observe if service else None,project)
     client.service=service
     site=hashlib.sha256((cfg['url'].rstrip('/')+'\n'+binding_key).encode()).hexdigest() if binding_key else None
     client.route=(site,service.namespace if service else None)

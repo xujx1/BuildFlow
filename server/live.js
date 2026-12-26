@@ -72,7 +72,7 @@ function topBar(){
 }
 const option=(k,label,opts)=>`<select class="ctrl" aria-label="${label}" onchange="filters.${k}=this.value;render()"><option value="">${label}</option>${opts.map(([v,t])=>`<option value="${esc(v)}" ${filters[k]===v?'selected':''}>${esc(t)}</option>`).join('')}</select>`
 const sameDemand=(a,b)=>demandKey(a)===demandKey(b)
-const heading=t=>t.sessionId?'需求 '+t.sessionId.slice(3,11):t.project+' · '+t.run.slice(0,8)
+const heading=t=>t.sessionTitle||(t.sessionId?'需求 '+t.sessionId.slice(3,11):t.project+' · '+t.run.slice(0,8))
 const params=()=>new URLSearchParams(location.search)
 const atDetail=()=>params().has('run')
 const detailURL=t=>'/?'+new URLSearchParams({project:t.project,device:t.device,run:t.run})
@@ -146,7 +146,7 @@ function demandList(){
  ${[...groups.values()].map(({t,i})=>{
  const {count,value,note}=demandUsage(t)
  return `<a class="demand-grid demand-entry" href="${esc(detailURL(t))}" onclick="chooseDemand(event,${i})">
- <div class="demand-name"><span class="square" ${paint(pal[t.state])}>${I('terminal',19)}</span><span><b>${esc(heading(t))}</b><small>${esc(t.device)} · ${count} 次执行</small></span></div>
+ <div class="demand-name"><span class="square" ${paint(pal[t.state])}>${I('terminal',19)}</span><span><b title="${esc(heading(t))}">${esc(heading(t))}</b><small>${esc(t.device)} · ${count} 次执行</small></span></div>
  <span class="demand-project">${esc(t.project)}</span>
  <div>${badge(t.state,statsFor(t,t.stage))}</div>
  <div class="demand-progress"><span>${full[t.stage]} ${t.missing?' · 缺少事件':''}</span><div>${full.map((name,j)=>`<i title="${name} · ${labels[stepStatus(t,j)]}" ${paint(pal[stepStatus(t,j)]??5)}></i>`).join('')}</div></div>
@@ -167,7 +167,7 @@ function renderDemand(initialStage){
  const others=all.filter(d=>sameDemand(t,d)),usage=demandUsage(t)
  document.title=heading(t)+' · BuildFlow'
  $('app').innerHTML=`<div class="line breadcrumb">${back}<small>${esc(t.project)} / 需求详情</small></div>
- <div class="line demand-title"><h1>需求详情</h1><label class="flex">切换执行<select class="ctrl run-select" aria-label="切换执行" onchange="selectExecution(this.value)">${others.map(r=>`<option value="${all.indexOf(r)}" ${r===t?'selected':''}>${esc(r.project)} · ${esc(r.run.slice(0,9))} · ${runLabel(r)} · ${stamp(r.occurred)}</option>`).join('')}</select></label></div>
+ <div class="line demand-title"><h1>${esc(t.sessionTitle||"需求详情")}</h1><label class="flex">切换执行<select class="ctrl run-select" aria-label="切换执行" onchange="selectExecution(this.value)">${others.map(r=>`<option value="${all.indexOf(r)}" ${r===t?'selected':''}>${esc(r.project)} · ${esc(r.run.slice(0,9))} · ${runLabel(r)} · ${stamp(r.occurred)}</option>`).join('')}</select></label></div>
  ${failed?'<p role="alert">同步异常，显示上次读取的记录。</p>':''}
  <div id="runGraph" hidden></div><section id="runBody" class="box spacer">${blank('正在读取本轮详情…')}</section>`
  window.buildFlowGraph($('runGraph'),[{inline:true,key:t.project+'/'+t.device+'/'+t.run,name:heading(t),trace:t.device+' · '+t.run.slice(0,9),
@@ -209,7 +209,7 @@ function pipeline(t,j){
 function runTable(){
  return `<section id="runTable" class="box spacer"><div class="line panelhead"><div class="flex"><h2>${tab?'执行记录':'任务进度'}</h2><span class="count">${current.length}</span></div><small>点击节点查看阶段详情</small></div>
  <div class="scroll"><div class="grid thead"><span>需求 / 执行编号</span><span>当前状态</span><div class="steps">${steps.map(n=>`<span>${n}</span>`).join('')}</div><span class="time">总耗时</span></div>
- ${current.map((t,j)=>`<div class="grid row"><button class="project openTrace" onclick="openRun(${j})"><span class="tile square" ${paint(pal[t.state])}>${I('terminal',19)}</span><div><b>${esc(t.sessionId?'需求 '+t.sessionId.slice(3,11):t.project)}</b><small title="${esc(t.run)}">${esc(t.project)} · ${esc(t.device)} · ${esc(t.run.slice(0,9))}</small>${tab?`<small>${stamp(t.occurred)}</small>`:''}</div></button>
+ ${current.map((t,j)=>`<div class="grid row"><button class="project openTrace" onclick="openRun(${j})"><span class="tile square" ${paint(pal[t.state])}>${I('terminal',19)}</span><div><b title="${esc(heading(t))}">${esc(heading(t))}</b><small title="${esc(t.run)}">${esc(t.project)} · ${esc(t.device)} · ${esc(t.run.slice(0,9))}</small>${tab?`<small>${stamp(t.occurred)}</small>`:''}</div></button>
  <div>${badge(t.state,statsFor(t,t.stage))}${t.missing?`<small class="missing">缺 ${t.missing} 条</small>`:''}</div>${pipeline(t,j)}<span class="time">${elapsed(t.elapsedMs,clockStart(t))}</span><button class="end" aria-label="执行详情" onclick="openRun(${j})">${I('right')}</button></div>`).join('')||blank(all.length?'没有符合筛选条件的执行。':'尚未收到 BuildFlow 技能上报的执行记录。')}</div></section>`
 }
 const verified=d=>/^https:\/\/[a-z0-9-]+\.feishu\.cn\/docx\/[a-zA-Z0-9]{16,50}$/.test(d.url||'')&&(!d.sync||d.sync==='verified')
@@ -269,7 +269,7 @@ function bindFilters(){
   const lower=filters.range==='today'?+midnight:filters.range==='week'?+midnight-6*86400000:0
   const demandHits=matchKeys(demands,'demand',filters),deviceHits=matchKeys(devices,'machine',filters)
   current=visible.filter(t=>t.occurred>=lower&&(!filters.state||t.state===filters.state)&&demandHits.has(demandKey(t))&&deviceHits.has(t.device)&&
-   [t.project,t.run,t.traceId,t.device,t.previousRun,t.sessionId].join(' ').toLowerCase().includes(filters.query.toLowerCase().trim()))
+   [t.project,t.run,t.traceId,t.device,t.previousRun,t.sessionId,t.sessionTitle].join(' ').toLowerCase().includes(filters.query.toLowerCase().trim()))
   $('filteredRuns').innerHTML=tab?recordsPanel():demandList()
  }
  filterBox('demand','需求',demands,filters,applyFilters)

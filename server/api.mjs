@@ -20,7 +20,7 @@ function assessment(p){
  return false
 }
 function valid(e,project){
- if(!only(e,'run seq occurred payload skill')||e.skill!=='buildflow'||!int(e.seq,1)||!int(e.occurred,1)||e.occurred>Date.now()+300000)return false
+ if(!only(e,'run seq occurred payload skill sessionTitle')||e.skill!=='buildflow'||!int(e.seq,1)||!int(e.occurred,1)||e.occurred>Date.now()+300000)return false
  const p=e.payload
  if(!p||!id(p.project)||p.project!==project)return false
  if(p.kind==='trace')return only(p,'kind project sessionId traceId')&&
@@ -104,6 +104,9 @@ async function write(req,env){
  try{const body=await req.text();if(body.length>4096)return error(413);e=JSON.parse(body)}catch{return error(400)}
  if(env.BF_PRIVATE_SITE_HOST)auth.project=e?.payload?.project
  if(!valid(e,auth.project))return error(400)
+ if(e.sessionTitle!==undefined && (e.payload.kind!=='stage'||!e.payload.sessionId||
+    typeof e.sessionTitle!=='string'||!e.sessionTitle.trim()||[...e.sessionTitle].length>160||
+    /[\x00-\x1f\x7f<>\/\\@]|https?:|bearer |(?:sk|pk)-|gh[pousr]_|github[_-]pat|token\s*[=:]|secret[_ ]?key|password|[A-Za-z0-9_-]{32}/i.test(e.sessionTitle)))return error(400)
  if(e.payload.kind==='trace'&&e.payload.traceId!==await executionTrace(e.payload.sessionId,auth.project,e.run))return error(400)
  // ':' cannot occur in a wire run ID. Continue existing unprefixed runs in place.
  const legacy=await env.DB.prepare("SELECT 1 FROM events WHERE owner=? AND device=? AND run=? AND json_extract(payload,'$.project')=? LIMIT 1")
@@ -133,12 +136,16 @@ async function write(req,env){
  }
  const encoded=JSON.stringify(e.payload,Object.keys(e.payload).sort())
  const result=await env.DB.prepare('INSERT INTO events (owner,device,run,seq,occurred,received,payload) VALUES(?,?,?,?,?,?,?) ON CONFLICT(owner,device,run,seq) DO NOTHING').bind(...pk,e.occurred,Date.now(),encoded).run()
- if(result.meta.changes)return send({accepted:true},201)
- const prev=await env.DB.prepare('SELECT occurred,payload FROM events WHERE owner=? AND device=? AND run=? AND seq=?').bind(...pk).first()
- return prev&&prev.occurred===e.occurred&&prev.payload===encoded?send({accepted:true,duplicate:true}):error(409)
+ if(!result.meta.changes){
+  const prev=await env.DB.prepare('SELECT occurred,payload FROM events WHERE owner=? AND device=? AND run=? AND seq=?').bind(...pk).first()
+  if(!prev||prev.occurred!==e.occurred||prev.payload!==encoded)return error(409)
+ }
+ if(e.sessionTitle)await env.DB.prepare('INSERT INTO session_titles(owner,session,title) VALUES(?,?,?) ON CONFLICT(owner,session) DO UPDATE SET title=excluded.title WHERE title<>excluded.title')
+  .bind(auth.owner,e.payload.sessionId,e.sessionTitle.trim()).run()
+ return result.meta.changes?send({accepted:true},201):send({accepted:true,duplicate:true})
 }
 const summary=`WITH raw AS MATERIALIZED (
- SELECT device,substr(run,instr(run,':')+1) run,seq,occurred,payload,json_extract(payload,'$.attempt') attempt,json_extract(payload,'$.kind') kind,
+ SELECT owner,device,substr(run,instr(run,':')+1) run,seq,occurred,payload,json_extract(payload,'$.attempt') attempt,json_extract(payload,'$.kind') kind,
  json_extract(payload,'$.stage') stage,json_extract(payload,'$.state') state
  FROM events WHERE owner=? AND json_extract(payload,'$.project')=? AND substr(run,instr(run,':')+1)!='@heartbeat'
 ), aggregate_runs AS (
@@ -153,7 +160,7 @@ const summary=`WITH raw AS MATERIALIZED (
  max(json_extract(payload,'$.previousRun')) previousRun
  FROM raw GROUP BY device,run
 )
-SELECT r.device,r.run,r.occurred,r.stage,r.state,a.started,a.origin,a.receipt,a.sessionCount,a.missing,a.tokens,a.previousRun,a.evidence,
+SELECT r.device,r.run,(SELECT title FROM session_titles WHERE owner=r.owner AND session=json_extract(r.payload,'$.sessionId')) sessionTitle,r.occurred,r.stage,r.state,a.started,a.origin,a.receipt,a.sessionCount,a.missing,a.tokens,a.previousRun,a.evidence,
  json_extract(r.payload,'$.product') product,json_extract(r.payload,'$.sessionId') sessionId,json_extract(r.payload,'$.project') project,json_extract(r.payload,'$.mode') mode,
  json_extract(r.payload,'$.category') category,json_extract(r.payload,'$.reasonCode') reasonCode
  FROM raw r JOIN aggregate_runs a USING(device,run) WHERE r.seq=a.lastseq`

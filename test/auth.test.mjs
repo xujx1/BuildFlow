@@ -41,3 +41,20 @@ test('private Sites ingress accepts new project names without a device registry'
  const res=await worker.fetch(new Request('https://private.chatgpt.site/v1/projects'),env)
  assert.equal(res.status,401)
 })
+
+test('session title covers all rounds, including replay without extra events',async t=>{
+ const DB=database(':memory:')
+ t.after(()=>DB.close())
+ const env={DB,BF_PRIVATE_SITE_HOST:'private.chatgpt.site',BF_OWNER:'test@example.com'}
+ const url='https://private.chatgpt.site/v1/'
+ const push=(run,sessionTitle)=>worker.fetch(new Request(url+'events',{method:'POST',headers:{'content-type':'application/json','cf-connecting-ip':'titles'},
+ body:JSON.stringify({run,seq:1,occurred:1000,skill:'buildflow',sessionTitle,payload:{kind:'stage',project:'Demo',stage:1,attempt:1,mode:'standard',state:'running',sessionId:'bf-'+'a'.repeat(32)}})}),env)
+ const read=async()=> (await (await worker.fetch(new Request(url+'runs?project=Demo',{headers:{'oai-authenticated-user-id':'owner','oai-authenticated-user-email':env.BF_OWNER}}),env)).json()).runs
+ assert.equal((await push('one')).status,201)
+ assert.equal((await push('two','示例 · 需求平台')).status,201)
+ assert.deepEqual((await read()).map(r=>r.sessionTitle),['示例 · 需求平台','示例 · 需求平台'])
+ assert.equal((await push('two','示例 · 更新后的名称')).status,200)
+ assert.equal((await push('two','https://example.com/private')).status,400)
+ assert.deepEqual((await read()).map(r=>r.sessionTitle),['示例 · 更新后的名称','示例 · 更新后的名称'])
+ assert.equal(DB.prepare('SELECT COUNT(*) AS n FROM events').bind().first().n,2)
+})

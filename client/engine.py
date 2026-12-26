@@ -732,8 +732,13 @@ class Engine:
                 return self._view()
             if action == 'sync':
                 require('pending' not in self.data, 'Resume interrupted action before synchronization')
+                from feishu_mcp import authorized, checked, load
+                config=checked(self.root,self.client.folder/'approved.json')
+                enabled=config.exists() and authorized(load(config),self.root,self.client.project,run)
                 for step in self.data['steps']:
-                    if step.get('sync') in ('pending', 'failed'):
+                    retry=step.get('sync') in ('pending', 'failed')
+                    backfill=enabled and step.get('sync')=='disabled' and step['state'] in ('done','completed')
+                    if retry or backfill:
                         self._archive(step)
                 return self._checkpoint()
             if action == 'resume':

@@ -24,7 +24,7 @@
 ```sh
 FEED="$HOME/.buildflow-releases"
 PROJECT="$HOME/Projects/ExampleSite"
-python3 -B client/installer.py pack --feed "$FEED" --version 1.4.2
+python3 -B client/installer.py pack --feed "$FEED" --version 1.4.3
 python3 -B client/installer.py install --feed "$FEED" --root "$PROJECT"
 python3 -B client/installer.py status --root "$PROJECT"
 ```
@@ -71,3 +71,19 @@ rollback 需要曾成功切换到新版本。回退到前一可用版本后暂�
 ```
 
 bind-site 仅允许原项目和原会话为从未绑定过站点、从未发送的执行指定首次目的地并补报。它不改变历史事件，不重新打开已完成任务，不启用 Langfuse。若网络中断，仅用 flush-site 重试。站点确认每条事件后才减少待发数。只有站点返回 delivered 且待发数为零，才能认定已确认送达。打开 /?view=overview 查看所有项目的需求，按需筛选项目。
+
+
+## 飞书 MCP 插件
+
+在 BuildFlow 源码根目录执行以下命令。第一条只做隔离测试，第二条将本地插件安装到 Codex。
+
+```sh
+python3 -IB scripts/install-feishu.py --check
+python3 -IB scripts/install-feishu.py
+```
+
+插件名为 `buildflow-feishu@buildflow-local`。通过 `codex plugin list` 确认启用。新开的 Codex 会话从项目工作目录启动 MCP。插件依赖本机 lark-cli 的个人登录，以及本地生成的 .local/feishu-plugin 目录。移动源码目录后重新安装。插件不会复制工作区数据、登录凭据或文档。
+
+首次为一个个人项目启用自动归档时，先选定本人飞书目录。在独立 BuildFlow 源码根目录执行 `python3 -B client/approve.py enable --root "$PROJECT_ROOT" --project "$PROJECT_NAME" --folder "$FOLDER_TOKEN"`。项目名称与工作目录要和执行时一致。仅授权指定轮次可追加 `--run "$RUN"`。关闭时执行 `python3 -B client/approve.py disable --root "$PROJECT_ROOT"`。
+
+已启用的项目会在阶段完成时自动归档，飞书回读通过后将文档链接上报站点。MCP 提供 `archive_stage_document` 和 `search_buildflow_knowledge`，前者仅接受当前任务已登记的产物标识，后者在已开启知识索引的项目中查询。MCP 不接受任意文件路径。使用 `./.buildflow/run --project "$PROJECT_NAME" sync "$RUN"` 从原会话补传。尚未开启归档的历史阶段显示 disabled，开启后可补传已评审且内容未变的已完成产物。文档与原型附件核验通过才计为 verified。重复同步跳过已核验的节点。

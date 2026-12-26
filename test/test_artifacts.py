@@ -308,6 +308,21 @@ class ArtifactTests(unittest.TestCase):
         self.assertEqual(self.archive()['status'],'verified')
         self.assertEqual(self.commands.count('+import'),1)
 
+    def test_sync_disabled_sealed_products_after_close(self):
+        from engine import Engine
+        engine=Engine(self.root,self.client)
+        with patch.object(engine,'_new_review_required',return_value=False):
+            run=engine.start('buildflow','合成归档练习')['run']
+        self.assertEqual(engine.act(run,'status')['history'][0]['sync'],'disabled')
+        self.client.stage(run,8,'completed')
+        self.auth('enable','--project','Example','--folder','personal')
+        with self.assertRaises(ValueError):
+            self.client.record_artifact(run,0,1,'notes',1,'pending')
+        self.assertEqual(engine.act(run,'sync')['history'][0]['sync'],'verified')
+        engine.act(run,'sync')
+        self.assertEqual(self.commands.count('+import'),1)
+        with self.assertRaises(ValueError):self.client.session(run)
+
     def test_closed_session_only_retries_exact_pending_version(self):
         doc = self.doc()
         self.enable()

@@ -93,8 +93,21 @@ def register(root, client, run, stage, attempt, document, prototype, preview):
             old = cfg['items'][known[latest]]
             if old.get('automatic') and old['original'] == digest and old.get('assets', {}) == assets:
                 return known[latest], latest
-        # A closed or expired session can only replay the exact registered version above.
-        client.session(run)
+        # First registration after closing requires the original completed, reviewed
+        # version and an explicit project archive grant. Never reopen the session.
+        late=False
+        try:client.session(run)
+        except ValueError:
+            final=client.latest(run,stage,attempt)
+            review=step.get('review_request')
+            result=step.get('independent_review',{})
+            if (latest or step.get('sync') not in ('disabled','failed') or step.get('state') not in ('done','completed')
+                    or not final or final['payload']['state']!=step['state']
+                    or state_data.get('review_required') and not review
+                    or review and (not result.get('passed') or not result.get('review_id')
+                                  or result['review_id']!=review.get('review_id'))):
+                raise
+            late=True
         version = latest + 1
         key = prefix + str(version)
         # A content marker survives Markdown conversion and prevents attaching media to unrelated docs.
@@ -106,7 +119,7 @@ def register(root, client, run, stage, attempt, document, prototype, preview):
             dest.parent.mkdir(mode=0o700, exist_ok=True)
             if not dest.exists():
                 write(dest, content)
-        cfg['items'][key] = dict(file=path.name, sha256=source, original=digest, assets=assets,
+        cfg['items'][key] = dict(file=path.name, sha256=source, original=digest, assets=assets, late=late,
             stage=stage, title=f'{client.project} · {TITLES[stage]} · {run[:8]} · {attempt}.{version}',
             markers=[marker], automatic=True, snapshot=True)
         save(state/'approved.json', cfg)

@@ -316,6 +316,8 @@ for(const width of [1366,390]){
  console.log('PASS trace links, retry timing and active clocks',width)
 }
 // Another project of the same owner on the same device.
+const name='Zeta · 测试任务托管与执行平台开发'
+db.prepare('INSERT INTO session_titles VALUES(?,?,?)').bind('primary','bf-'+'e'.repeat(32),name).run()
 for(const [seq,payload] of [
  [1,{kind:'artifact',doc:'review',version:1,sync:'verified',url:'https://my.feishu.cn/docx/abcdefghijklmnop'}],
  [2,{kind:'stage',state:'completed',mode:'standard',product:'c',sessionId:'bf-'+'e'.repeat(32)}],
@@ -332,9 +334,11 @@ await page.locator('.demand-entry').first().waitFor()
 assert.equal(await page.locator('.demand-entry').count(),2)
 assert.equal(await page.getByLabel('切换项目').inputValue(),'')
 assert.deepEqual((await page.locator('.demand-entry .demand-project').allTextContents()).sort(),['BuildFlow','Zeta'])
+assert.equal(await page.locator('.demand-entry').filter({hasText:name}).count(),1)
 await page.locator('.demand-entry').filter({hasText:'Zeta'}).click()
 await page.locator('.qualitySummary').waitFor()
 assert.match(await page.locator('.breadcrumb').innerText(),/Zeta/)
+assert.equal(await page.locator('.demand-title h1').innerText(),name)
 assert.equal(await page.locator('.run-select option').count(),1)
 await page.goBack()
 await page.locator('.demand-entry').first().waitFor()
@@ -345,7 +349,7 @@ assert.equal(await page.locator('.demand-entry').count(),1)
 await page.getByRole('button',{name:'项目知识库',exact:true}).click()
 await page.getByText(/保留当前项目/).waitFor()
 await page.getByRole('button',{name:/来源需求/}).click()
-await page.locator('#modal .artifact').waitFor()
+await page.locator('#modal .artifact').waitFor().catch(async error=>{console.error(errors,(await page.locator('body').innerText()).slice(-500)); throw error})
 await page.keyboard.press('Escape')
 await page.goBack()
 await page.getByLabel('切换项目').selectOption('BuildFlow')
