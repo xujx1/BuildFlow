@@ -33,3 +33,25 @@ test('expired heartbeat cannot turn a client online',async()=>{
  assert.equal((await put(old)).status,201)
  assert.equal((await (await call('devices')).json()).devices[0].online,false)
 })
+test('iterations, independent stage states, revision references and filtered pages',async()=>{
+ const first=event(1,'skipped')
+ first.run='iteration2'
+ first.payload={...first.payload,stage:2,mode:'professional',previousRun:'work1'}
+ assert.equal((await put(first)).status,201)
+ const second=event(2,'done')
+ second.run=first.run
+ second.payload={...second.payload,mode:'professional',revision:'abcdef123'}
+ assert.equal((await put(second)).status,201)
+ const release=event(3,'waiting')
+ release.run=first.run
+ release.payload={...release.payload,mode:'professional',stage:7,reasonCode:'approval'}
+ assert.equal((await put(release)).status,201)
+ const result=await (await call('runs?state=waiting&project=BuildFlow&device=laptop')).json()
+ assert.equal(result.runs.length,1)
+ assert.deepEqual(result.runs[0].steps,{2:'skipped',5:'done',7:'waiting'})
+ assert.equal(result.runs[0].previousRun,'work1')
+ const detail=await(await call('runs/laptop/iteration2')).json()
+ assert.equal(detail.events[1].payload.revision,'abcdef123')
+ assert.equal((await(await call('runs?limit=1')).json()).next,1)
+ assert.equal((await(await call('runs?limit=1&cursor=1')).json()).next,null)
+})

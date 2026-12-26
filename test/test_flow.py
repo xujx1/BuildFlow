@@ -61,3 +61,15 @@ class ClientTest(unittest.TestCase):
     with patch.multiple(f,STATE=tmp,ROOT=tmp,REG=tmp/'registry.json'),patch.object(f,'cli') as cli:
         with self.assertRaises(ValueError):f.publish(key)
         cli.assert_not_called()
+ def test_expiry_and_prior_session(self):
+    r=self.client.start('buildflow','quick','tool')
+    self.client.stage(r,0,'running')
+    with self.client.db:self.client.db.execute('UPDATE sessions SET expires=0 WHERE run=?',(r,))
+    with self.assertRaises(ValueError): self.client.stage(r,1,'done')
+    with self.assertRaises(ValueError): self.client.heartbeat(r)
+    self.assertEqual(self.calls,[])
+    self.assertEqual(self.client.flush(r),0)
+    nxt=self.client.start('buildflow','standard','prototype',r)
+    self.client.stage(nxt,0,'running')
+    self.client.flush(nxt)
+    self.assertEqual(self.calls[-1]['payload']['previousRun'],r)
