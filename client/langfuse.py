@@ -1,94 +1,218 @@
-"""Publish only original BuildFlow resources, never other projects' prompts."""
-import base64, datetime, hashlib, json, os, pathlib, sys, urllib.request, urllib.error, uuid
-ROOT=pathlib.Path(__file__).resolve().parents[1]
-SKILL=ROOT/'.agents/skills/buildflow'
-HOST='https://jp.cloud.langfuse.com'
+"""Opt-in BuildFlow catalog management and redacted OTLP telemetry."""
+import base64
+import hashlib
+import json
+import re
+import time
+import urllib.error
+import urllib.parse
+import urllib.request
+import uuid
+
+from resources import (ROOT, STAGES, matches_prompt, matches_skill, reviewed_stage,
+                       skill_files, stage_name)
+
+HOST = 'https://jp.cloud.langfuse.com'
+OUTCOME = 'buildflow.stage.result'
+QUALITY = 'buildflow.artifact.quality'
+
+
+def quality_name(product,stage):
+    if product not in ('b','c'):raise ValueError('Product required')
+    return 'buildflow.'+product+'.'+STAGES[stage]+'.quality'
+
 class NoRedirect(urllib.request.HTTPRedirectHandler):
-    def redirect_request(self,*args): return None
+    def redirect_request(self, *args):
+        return None
+
 
 class Service:
-    def __init__(self,pair):
-        self.auth=base64.b64encode(':'.join(pair).encode()).decode()
-    def call(self,path,obj=None,method=None):
-        req=urllib.request.Request(HOST+'/api/public/'+path,
-            headers={'Authorization':'Basic '+self.auth,'Content-Type':'application/json','x-langfuse-ingestion-version':'4'},
-            data=None if obj is None else json.dumps(obj).encode(),method=method)
+    def __init__(self, pair):
+        self.namespace = hashlib.sha256((HOST+'\n'+pair[0]).encode()).hexdigest()
+        self.auth = base64.b64encode(':'.join(pair).encode()).decode()
+
+    def call(self, path, obj=None, method=None):
+        req = urllib.request.Request(
+            HOST + '/api/public/' + path,
+            headers={'Authorization': 'Basic ' + self.auth, 'Content-Type': 'application/json',
+                     'x-langfuse-ingestion-version': '4'},
+            data=None if obj is None else json.dumps(obj).encode(), method=method)
+        for attempt in range(6):
+            try:
+                return self._request(req,path,obj,method)
+            except urllib.error.HTTPError as e:
+                if e.code!=429 or attempt==5 or not getattr(self,'publishing',False):raise RuntimeError((path.split('?')[0],e.code)) from None
+                time.sleep(min(60,max(2**(attempt+1),int(e.headers.get('retry-after','0')) if e.headers.get('retry-after','').isdigit() else 0)))
+
+    def _request(self,req,path,obj,method):
         try:
-            with urllib.request.build_opener(NoRedirect()).open(req,timeout=12) as resp:
+            with urllib.request.build_opener(NoRedirect()).open(req, timeout=12) as resp:
                 return json.load(resp)
         except urllib.error.HTTPError as e:
-            if e.code==404 and obj is None:return None
-            raise RuntimeError((path.split('?')[0],e.code,e.read(500).decode())) from None
+            if e.code == 429:raise
+            if e.code == 404 and obj is None and method in (None, 'GET'):
+                return None
+            # Do not reflect request bodies, response text or credentials into logs.
+            raise RuntimeError((path.split('?')[0], e.code)) from None
 
-    def catalog(self):
-        rows=json.loads((SKILL/'resources/stages.json').read_text())
-        files=[dict(path=p,content=(SKILL/p).read_text()) for p in ['SKILL.md','resources/stages.json']]
-        skill=self.call('skills/buildflow?label=latest&includeContent=true')
-        if not skill or {f['path']:f['content'] for f in skill['files']}!={f['path']:f['content'] for f in files}:
-            skill=self.call('skills',dict(files=files,commitMessage='BuildFlow opt-in execution and artifacts'))
-        skill=self.call('skills/buildflow?version='+str(skill['version'])+'&includeContent=true')
-        assert {f['path']:f['content'] for f in skill['files']}=={f['path']:f['content'] for f in files}
-        print('skill verified',skill['version'],flush=True)
-        for key,title,prompt in rows:
-            name='buildflow-'+key
-            content='阶段目标：'+title+'。本轮已授权的任务：{{goal}}。已确认事项：{{decisions}}。'+prompt+'只输出可核实结论、证据与未决事项。'
-            existing=self.call('v2/prompts/'+name+'?label=latest')
-            if not existing or existing['prompt']!=content:
-                existing=self.call('v2/prompts',dict(name=name,type='text',prompt=content,labels=['buildflow'],tags=['buildflow']))
-            saved=self.call('v2/prompts/'+name+'?version='+str(existing['version']))
-            assert saved['prompt']==content
-            print(name,saved['version'],flush=True)
-        self.evaluator()
+    def stage_resources(self, stage, product='c'):
+        from rubrics import rubric_name
+        name = stage_name(stage,product)
+        def skill(key):
+            return self.call('skills/'+key+'?label=latest&includeContent=true')
+        def prompt(key):
+            return self.call('v2/prompts/'+key+'?label=production')
+        return (skill('buildflow-'+product),skill(name),prompt(name),prompt(rubric_name(stage,product)))
 
-    def find(self,endpoint,name):
-        import urllib.parse
-        cursor=''
+    def _skill(self, name, files):
+        path = 'skills/' + name
+        current = self.call(path + '?label=latest&includeContent=true')
+        if current:
+            # Cloud is authoritative. Provisioning never publishes over an edited version.
+            return current['version']
+        payload = [dict(path=p, content=body) for p, body in files.items()]
+        current = self.call('skills', dict(files=payload, commitMessage='BuildFlow initial product instructions'))
+        version = current['version']
+        saved = self.call(path + '?version=' + str(version) + '&includeContent=true')
+        if not matches_skill(saved, name, files) or saved['version'] != version:
+            raise RuntimeError('Skill readback failed: ' + name)
+        return version
+
+    def _prompt(self, name, template):
+        path = 'v2/prompts/' + name
+        current = self.call(path + '?label=latest')
+        if current:return current['version']
+        current = self.call('v2/prompts', dict(name=name, type='text', prompt=template,
+                    labels=['production'], tags=['buildflow','buildflow-'+name.split('-')[1]]))
+        version = current['version']
+        saved = self.call(path + '?label=production')
+        if not matches_prompt(saved, name, template) or saved['version'] != version:
+            raise RuntimeError('Prompt readback failed: ' + name)
+        return version
+
+    def catalog(self, products=('c','b')):
+        from resources import root_files
+        from rubrics import backup,rubric_name,evaluator
+        self.publishing=True
+        try:
+            self._rule('BuildFlow stage outcome', 'evaluator.ts', OUTCOME)
+            for product in products:
+                root = 'buildflow-'+product
+                print(root,self._skill(root,root_files(product)),flush=True)
+                for i, key in enumerate(STAGES):
+                    name, skill, prompt = reviewed_stage(i,product)
+                    sv = self._skill(name, {'SKILL.md':skill})
+                    pv = self._prompt(name,prompt)
+                    rv = self._prompt(rubric_name(i,product),json.dumps(backup(i,product),ensure_ascii=False,indent=2))
+                    print(name,'skill',sv,'prompt',pv,'rubric',rv,flush=True)
+                    self._rule('BuildFlow '+product.upper()+' '+key+' quality',None,
+                               quality_name(product,i),evaluator(i,product))
+        finally:
+            self.publishing=False
+
+    def find(self, endpoint, name):
+        cursor = ''
         while True:
-            page=self.call('v2/'+endpoint+'?limit=50'+cursor)
-            for i in page['data']:
-                if i['name']==name:return i
-            nxt=page.get('meta',{}).get('nextCursor')
-            if not nxt:return
-            cursor='&cursor='+urllib.parse.quote(nxt,safe='')
+            page = self.call('v2/' + endpoint + '?limit=50' + cursor)
+            for item in page['data']:
+                if item['name'] == name:
+                    return item
+            nxt = page.get('meta', {}).get('nextCursor')
+            if not nxt:
+                return None
+            cursor = '&cursor=' + urllib.parse.quote(nxt, safe='')
 
-    def evaluator(self):
-        name='BuildFlow stage outcome'
-        code=(ROOT/'client/evaluator.ts').read_text()
-        ev=self.find('evaluators',name)
+    def _rule(self, name, filename, observation, code=None):
+        if code is None:code = (ROOT / 'client' / filename).read_text(encoding='utf-8')
+        ev = self.find('evaluators', name)
         if not ev:
-            ev=self.call('v2/evaluators',dict(type='code',name=name,sourceCodeLanguage='TYPESCRIPT',sourceCode=code))
-        check=self.call('v2/evaluators/'+ev['id'])
-        assert check['name']==name and check['sourceCode']==code
-        print('evaluator',check['id'],list(check),flush=True)
-        rule=self.find('evaluation-rules',name)
+            ev = self.call('v2/evaluators', dict(type='code', name=name,
+                                                sourceCodeLanguage='TYPESCRIPT', sourceCode=code))
+        check = self.call('v2/evaluators/' + ev['id'])
+        if not check or check['name'] != name or check['sourceCode'] != code:
+            raise RuntimeError('Review existing evaluator before publishing: ' + name)
+        filters = [dict(type='stringOptions', column='name', operator='any of', value=[observation])]
+        rule = self.find('evaluation-rules', name)
         if not rule:
-            rule=self.call('v2/evaluation-rules',{'name':name,'enabled':True,'target':'observation','sampling':1,
-                'filter':[dict(type='stringOptions',column='name',operator='any of',value=['buildflow.stage.result'])],
-                'evaluatorAssignments':[{'evaluatorId':ev['id']}]})
-        read=self.call('v2/evaluation-rules/'+rule['id'])
-        print('rule',read['id'],read['enabled'],read['filter'],flush=True)
+            rule = self.call('v2/evaluation-rules', dict(name=name, enabled=True, target='observation',
+                             sampling=1, filter=filters, evaluatorAssignments=[{'evaluatorId': ev['id']}]))
+        read = self.call('v2/evaluation-rules/' + rule['id'])
+        if (not read or read['name'] != name or not read['enabled'] or read['target'] != 'observation'
+                or read['sampling'] != 1 or read['filter'] != filters
+                or [a['evaluatorId'] for a in read['evaluatorAssignments']] != [ev['id']]):
+            raise RuntimeError('Review existing evaluation rule before publishing: ' + name)
+        print('verified', name, flush=True)
 
-    def observe(self,event):
-        p=event['payload']
-        if event.get('skill')!='buildflow' or p['kind']!='stage':return
-        at=datetime.datetime.fromtimestamp(event['occurred']/1000,datetime.timezone.utc).isoformat()
-        trace=hashlib.sha256((p['project']+':'+event['run']).encode()).hexdigest()[:32]
-        k=str(uuid.uuid5(uuid.NAMESPACE_URL,trace+':'+str(event['seq'])))
-        md={field:p[field] for field in ('stage','attempt','mode','tokens','reasonCode') if field in p}
-        name='buildflow.stage.result' if p['state'] in ('failed','done','completed') else 'buildflow.stage.transition'
-        def attr(key,value):
-            return dict(key=key,value=dict(stringValue=str(value)))
-        attrs=[attr('langfuse.trace.name','BuildFlow'),attr('langfuse.observation.type','span'),
-               attr('langfuse.observation.output',p['state']),attr('langfuse.trace.metadata.execution',event['run'])]
-        attrs += [attr('langfuse.observation.metadata.'+key,value) for key,value in md.items()]
-        end=event['occurred']*1000000
-        start=end-event.get('elapsedMs',0)*1000000
-        span=dict(traceId=trace,spanId=k.replace('-','')[:16],name=name,kind=1,
-                  startTimeUnixNano=str(start),endTimeUnixNano=str(end),attributes=attrs)
-        scope=dict(scope=dict(name='buildflow'),spans=[span])
-        resource=dict(attributes=[attr('service.name','buildflow')])
-        result=self.call('otel/v1/traces',dict(resourceSpans=[dict(resource=resource,scopeSpans=[scope])]))
-        if result.get('partialSuccess',{}).get('rejectedSpans'):raise RuntimeError('metrics unavailable')
+    def observe(self, event):
+        p = event['payload']
+        if event.get('skill') != 'buildflow' or p['kind'] not in ('stage', 'usage'):
+            return
+        stage_name(p['stage'])
+        usage = p['kind'] == 'usage'
+        state = 'usage' if usage else p['state']
+        terminal = state in ('failed', 'done', 'completed')
+        if not usage and not terminal and state not in ('running', 'waiting', 'skipped'):
+            raise ValueError('Invalid state')
+        run = event['run']
+        if not re.fullmatch('[0-9a-f]{32}', run):
+            raise ValueError('Invalid execution id')
+        session = p.get('sessionId')
+        if not isinstance(session,str) or not re.fullmatch('bf-[a-f0-9]{32}',session):
+            raise ValueError('Missing scoped Codex session')
+        trace = hashlib.sha256((session + ':' + p['project'] + ':' + run).encode()).hexdigest()[:32]
+        span_key = trace + ':' + str(event['seq'])
+        md = {field: p[field] for field in ('stage', 'attempt', 'tokens', 'elapsedMs', 'quality', 'checks',
+                                            'skillVersion', 'promptVersion', 'rubricVersion', 'rootVersion','reviewerScore')
+              if type(p.get(field)) is int and p[field] >= 0}
+        if type(p.get('reviewerPassed')) is bool:md['reviewerPassed']=str(p['reviewerPassed']).lower()
+        if p.get('product') in ('b','c'):
+            md['product']=p['product']
+        if p.get('mode') in ('quick', 'standard', 'professional'):
+            md['mode'] = p['mode']
+        if p.get('reasonCode') in ('approval', 'requirements', 'prototype', 'test', 'build', 'timeout',
+                                   'deployment', 'interrupted', 'review', 'dependency'):
+            md['reasonCode'] = p['reasonCode']
+        end = event['occurred'] * 1000000
+        start = end - md.get('elapsedMs', 0) * 1000000
 
-if __name__=='__main__':
+        def attr(key, value):
+            return dict(key=key, value=dict(stringValue=str(value)))
+
+        def span(name, output, suffix=''):
+            attrs = [attr('langfuse.session.id', session), attr('langfuse.trace.name', 'BuildFlow'), attr('langfuse.observation.type', 'span'),
+                     attr('langfuse.observation.output', output), attr('langfuse.trace.metadata.execution', run)]
+            attrs.extend(attr('langfuse.observation.metadata.' + key, value) for key, value in md.items())
+            return dict(traceId=trace, spanId=uuid.uuid5(uuid.NAMESPACE_URL, span_key + suffix).hex[:16],
+                        name=name, kind=1, startTimeUnixNano=str(start), endTimeUnixNano=str(end), attributes=attrs)
+
+        if usage:
+            if 'tokens' not in md:
+                raise ValueError('Invalid usage evidence')
+            md = {k: md[k] for k in ('stage', 'attempt', 'tokens')}
+            start = end
+            spans = [span('buildflow.stage.usage', state)]
+        else:
+            spans = [span(OUTCOME if terminal else 'buildflow.stage.transition', state)]
+        if terminal and 'quality' in md:
+            if md['quality'] > 100 or md.get('checks', 0) > 15:
+                raise ValueError('Invalid quality evidence')
+            output = 'bfq:{}:{}:{}'.format(md['stage'], md['quality'], md.get('checks', '-'))
+            observation = QUALITY
+            if 'product' in md and 'weights' in p:
+                observation=quality_name(md['product'],md['stage'])
+                weights=p['weights']
+                if (len(weights)!=4 or not all(type(x) is int and 1<=x<=97 for x in weights)
+                    or sum(weights)!=100 or type(p['threshold'])!=int or not 1<=p['threshold']<=100):
+                    raise ValueError('Invalid evaluation settings')
+                output = 'bfq:{}:{}:{}:{}:{}:{}:{}'.format(md['product'],md['stage'],md['quality'],md['checks'],
+                                ','.join(map(str,weights)),p['threshold'],md['rubricVersion'])
+            spans.append(span(observation, output, ':quality'))
+        scope = dict(scope=dict(name='buildflow'), spans=spans)
+        resource = dict(attributes=[attr('service.name', 'buildflow')])
+        result = self.call('otel/v1/traces', dict(resourceSpans=[dict(resource=resource, scopeSpans=[scope])]))
+        if int(result.get('partialSuccess', {}).get('rejectedSpans', 0)):
+            raise RuntimeError('Metrics unavailable')
+
+
+if __name__ == '__main__':
     Service(json.loads(input())).catalog()

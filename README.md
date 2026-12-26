@@ -8,14 +8,21 @@
 
 从 BuildFlow 根目录执行 `scripts/codex-buildflow`，即可为该次 Codex 启动指定飞书 MCP。明确使用 `$buildflow` 运行个人研发任务。日常对话不启动采集。只读运行不需要绑定 GitHub、额外的模型或飞书账号。
 
+## 从需求到知识库
+
+新项目先按[安装与升级](docs/install.md)准备独立工作区，按[接入与维护](docs/local.md)登记项目设备。任务入口是 Codex 内明确调用 `$buildflow`。首次启动后请让独立子 Agent 处理评审请求。每个节点进入下一阶段前都要满足该节点的检查及授权要求。网页只读。
+
+- [阶段引擎与评审](docs/engine.md) · [B/C 资源版本](docs/resources.md) · [评分标准](docs/rubrics.md)
+- [飞书产物](docs/artifacts.md) · [项目知识库](docs/knowledge.md) · [公开组件和 OpenSpec](docs/upstream.md)
+
 ## 组件
 
 - [技能说明](.agents/skills/buildflow/SKILL.md) 与 [阶段资源](.agents/skills/buildflow/resources/stages.json) 定义九阶段、三种模式和明确启用规则。
-- [客户端](client/flow.py) 限定个人项目、当前任务和执行轮次，暂存未确认事件。凭据通过进程环境或本机内存中继提供。
+- [客户端](client/flow.py) 限定个人项目、当前任务和执行轮次，暂存未确认事件。凭据通过进程环境或当前项目的 macOS 钥匙串提供。
 - [飞书工具](client/feishu_mcp.py) 只处理预先允许并核对内容的材料。PRD 需要独立 HTML 和截图，成功后进行附件核验。
 - [服务端](server/worker.mjs) 为 Sites Worker，使用 D1 存储。浏览器凭登录身份读，设备授权只能写。匿名演示与个人工作区隔离。
 - [观测](client/langfuse.py) 通过 OTLP 传递白名单指标。管理 Skill、Prompt 和只匹配 BuildFlow 结果的代码评价规则。默认不启用。
-- [使用手册](docs/local.md) · [产品需求](docs/PRD.md) · [技术设计](docs/design.md) · [验收记录](docs/verification.md)
+- [使用手册](docs/local.md) · [产品需求](docs/PRD.md) · [技术设计](docs/design.md) · [1.2 验收记录](docs/verification-1.2.md) · [早期验收记录](docs/verification.md)
 
 ## 验证
 

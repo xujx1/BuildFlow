@@ -23,7 +23,7 @@ const glyph={
 function Icon({symbol,size=17}){
  return <svg aria-hidden="true" width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.85" strokeLinejoin="round" strokeLinecap="round"><path d={glyph[symbol]||paths[symbol]}/></svg>
 }
-const stateNames={done:'已完成',completed:'已完成',failed:'异常',waiting:'待确认',running:'执行中',skipped:'已跳过',unknown:'未采集',idle:'未开始'}
+const stateNames={done:'已完成',completed:'已完成',failed:'异常',waiting:'待确认',running:'执行中',skipped:'已跳过',unknown:'未采集',idle:'未开始',evidence:'有历史资料'}
 const done=s=>s==='done'||s==='completed'
 function Stage({data,sourcePosition,targetPosition}){
  const {stage,name,status,docs,short}=data
@@ -51,7 +51,7 @@ function layout(data,dense,mobile,places){
    ariaLabel:[d.name,stateNames[d.status],d.docs?d.docs+' 份资料':''].filter(Boolean).join(' · ')}
  })
  const edges=data.slice(1).map((d,i)=>{
-  const connected=done(data[i].status)&&!['unknown','idle','skipped'].includes(d.status)
+  const connected=done(data[i].status)&&!['unknown','idle','skipped','evidence'].includes(d.status)
   const color=connected?'#149c87':'#9faec4'
   return {id:'link'+i,source:String(i),target:String(i+1),type:'smoothstep',animated:d.status==='running',
    style:{stroke:color,strokeWidth:connected?2.3:1.8,strokeDasharray:connected?'':'5 4'},
@@ -113,8 +113,29 @@ function Canvas({item,wide,toggle}){
 function Board({items,table}){
  const [mode,setMode]=useState('flow')
  const [chosen,choose]=useState('')
+ const [opened,setOpened]=useState(false)
+ const select=key=>{choose(key);setOpened(true)}
+ const [compact,setCompact]=useState(()=>matchMedia('(max-width:760px)').matches)
+ useEffect(()=>{
+  const mq=matchMedia('(max-width:760px)')
+  const resize=()=>setCompact(mq.matches)
+  mq.addEventListener('change',resize)
+  return ()=>mq.removeEventListener('change',resize)
+ },[])
  const [wide,setWide]=useState(false)
  const item=items.find(d=>d.key===chosen)||items[0]
+ const showDetail=mode==='flow'&&(!compact||opened)
+ const focus=item.stages[item.index]||{}
+ const picker=mode==='flow'&&!wide&&(!compact||!showDetail)
+ const selectRow=(t)=>{select(t.key);setMode('flow')}
+ useEffect(()=>{
+  const onOpen=e=>{
+   const t=items.find(t=>t.key===e.detail)
+   if(t)selectRow(t)
+  }
+  window.addEventListener('buildflow:select',onOpen)
+  return ()=>window.removeEventListener('buildflow:select',onOpen)
+ },[items])
  useEffect(()=>{
   table.hidden=mode!=='list'
   return ()=>table.hidden=false
@@ -126,20 +147,34 @@ function Board({items,table}){
   document.body.classList.add('bf-expanded')
   return ()=>{document.body.classList.remove('bf-expanded');window.removeEventListener('keydown',close)}
  },[wide])
- return <section className={'box bf-wrap'+(wide?' bf-wide':'')}>
- <div className="bf-heading"><h2>任务进度 <span className="count">{items.length}</span></h2>
- <div className="bf-switch">{[['flow','节点图','graph'],['list','列表','list']].map(([id,name,icon])=>
- <button key={id} aria-pressed={mode===id} onClick={()=>{setMode(id);setWide(false)}}><Icon symbol={icon} size={15}/>{name}</button>)}</div></div>
- {mode==='flow'&&<>
- <div className="bf-toolbar">
- <div className="bf-name">{items.length>1?<select value={item.key} aria-label="选择执行任务" onChange={e=>choose(e.target.value)}>{items.map(t=><option key={t.key} value={t.key}>{t.name} · {t.trace}</option>)}</select>:<><strong>{item.name}</strong><small>{item.trace}</small></>}
- <span className={'bf-tag bf-'+item.status}>{stateNames[item.status]}</span></div>
- <button className="link" onClick={item.detail}>执行详情</button>
+ return <div className={'bf-workspace'+(wide?' is-wide':'')+(mode==='list'?' tabular':'')}>
+ {picker&&<aside className="box bf-picker">
+  <div className="bf-heading"><h2>执行列表 <span className="count">{items.length}</span></h2>
+   <button className="bf-listbtn" aria-label="列表" onClick={()=>setMode('list')} title="横向对比"><Icon symbol="list" size={16}/>对比</button>
+  </div>
+  <div className="bf-options">{items.map(t=><button key={t.key} className={'bf-entry bf-'+t.status} aria-current={!compact&&t===item?'true':undefined} onClick={()=>selectRow(t)}>
+    <span className="bf-row"><b>{t.name}</b><span className={'bf-tag bf-'+t.status}>{stateNames[t.status]}</span></span>
+    <span className="bf-summary">{t.trace}</span>
+    <span className="bf-strip">{t.stages.map((s,i)=><i key={i} className={'bf-'+s.status} title={s.name+' · '+stateNames[s.status]}/>)}</span>
+    <span className="bf-row bf-small"><span>{t.stages[t.index]?.name}</span><time>{t.time}</time></span>
+  </button>)}</div>
+ </aside>}
+ {mode==='list'&&<div className="box bf-heading"><h2>执行对比 <span className="count">{items.length}</span></h2>
+  <button className="bf-listbtn" onClick={()=>{setMode('flow');setOpened(false)}}><Icon symbol="graph"/>节点图</button></div>}
+ {showDetail&&<section className={'box bf-wrap'+(wide?' bf-wide':'')}>
+ <div className="bf-detailhead">
+  <div className="bf-row">
+   <div className="bf-name">{compact&&!wide&&<button className="bf-back" onClick={()=>setOpened(false)} aria-label="返回执行列表">‹</button>}
+   <h2>{item.name}</h2><span className={'bf-tag bf-'+item.status}>{stateNames[item.status]}</span></div>
+   <button className="link" onClick={item.detail}>执行详情 ›</button>
+  </div>
+  <p className="bf-summary">{item.trace}</p>
+  <div className="bf-context"><span>当前阶段 <b>{focus.name||'—'}</b></span><span>耗时 <b>{item.elapsed}</b></span><span>Token <b>{item.tokens}</b></span></div>
  </div>
  <ReactFlowProvider key={item.key}><Canvas item={item} wide={wide} toggle={()=>setWide(!wide)}/></ReactFlowProvider>
- <div className="bf-help"><span><Icon symbol="doc" size={15}/>文档数包含项目参考资料</span><span>虚线表示阶段顺序，未采集不代表未完成</span></div>
- </>}
- </section>
+ <div className="bf-help"><span><Icon symbol="doc" size={15}/>点击节点查看轮次和资料</span><span>{item.time}</span></div>
+ </section>}
+ </div>
 }
 const host=document.createElement('div')
 const root=createRoot(host)

@@ -26,18 +26,6 @@ export default {async fetch(request,env){
  const owner=identity(request,env)
  if(path.startsWith('/v1/')){
   if(path==='/v1/events'&&limited(request))return new Response(null,{status:429,headers:{'retry-after':'60'}})
-  if(path==='/v1/materials'){
-   if(!owner)return new Response(null,{status:401})
-   const base=owner==='primary'?JSON.parse(env.BF_DOCS||'[]').map(d=>({...d,project:'BuildFlow'})):[]
-   const {results}=await env.DB.prepare("SELECT device,run,payload FROM events WHERE owner=? AND json_extract(payload,'$.kind')='artifact' AND json_extract(payload,'$.sync')='verified' ORDER BY received DESC LIMIT 100").bind(owner).all()
-   const combined=new Map()
-   for(const {device,run,payload} of results){
-    const d=JSON.parse(payload)
-    if(!combined.has(d.url))combined.set(d.url,{...d,run,device})
-   }
-   for(const d of base)combined.set(d.url,d)
-   return Response.json([...combined.values()],{headers:{'cache-control':'no-store'}})
-  }
   return api(request,env,owner)
  }
  if(!['/','/demo','/demo/'].includes(path))return new Response(null,{status:404})

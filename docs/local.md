@@ -8,17 +8,21 @@
 
 给本机服务端和客户端进程分别注入同一个随机 BF_KEY，长度至少 32 个字符。默认目标仅限本机 48763 端口。启动 npm start，不要把本机适配器暴露到公网。没有绑定设备时，本机服务默认拒绝写入。正式环境使用站点提供的身份。模拟工作区可单独用 python3 -B server/preview.py 启动，端口为 48762。
 
-明确调用技能后，客户端从 CODEX_THREAD_ID 取任务上下文。独立验收进程可以在没有 Codex 上下文时设置 BF_TASK，不能用它跨线程接管记录。阶段从 0 开始。重试增加 attempt，迭代使用 --previous。以下命令在同一作用域内执行。
+当前项目由工作目录和明确指定的项目代号绑定，首次启动写入 .local/project.json。同一目录不得切换到另一项目代号。不同的个人工程使用独立目录、设备密钥、归档授权、知识索引和本地安装。不要拷贝 .local 或本机运行数据库。站点从已授权设备和当前身份的项目历史中列出项目。选择器只在当前项目内读取任务、阶段资料和知识。
+
+在源码工程中执行以下命令，产品类型 b 为组织流程，c 为个人体验。只有当前宿主的 CODEX_THREAD_ID 或隔离测试的 BF_TASK 才能建立任务作用域。
 
 ```sh
-RUN=$(python3 -B client/flow.py start --skill buildflow --mode standard --category site)
-python3 -B client/flow.py stage "$RUN" 1 running
-python3 -B client/flow.py stage "$RUN" 1 waiting --reason requirements
-python3 -B client/flow.py heartbeat "$RUN"
-python3 -B client/flow.py flush "$RUN"
+python3 -B client/engine.py --root . --project BuildFlow start --skill buildflow --product c --goal "验证个人工作台" --mode standard --category dashboard
+python3 -B client/engine.py status "$RUN"
+python3 -B client/operations.py retry "$RUN"
 ```
 
-确认完成再报告 done，仅最后一个阶段完成时使用 completed。跳过必须有明确指令。长任务可每 30 秒由该技能执行 heartbeat。无人执行技能时不保持全局心跳。90 秒未收到有效心跳只改变在线状态。上报失败保留队列，重试按原序号发送。
+第一个命令输出 run。后续命令使用该值。需由宿主调度独立评审者，详见[执行手册](engine.md)。已移除旧版直接写阶段的 CLI。默认每次状态变化唤起当前任务的后台重试，在执行中约每 35 秒发送一次心跳，待决、失败、关闭或一小时无活动时停止。设备离线不意味着任务失败。运行中断后可用 resume 或 retry 恢复，24 小时后须从原会话续期。
+
+独立只读的 Codex 子任务可通过 `python3 -B client/operations.py exec "$RUN"` 在标准输入接收本次任务，解析该进程的 turn.completed 事件，仅保留用量。也可把当前任务宿主明确提供的单次用量事件通过标准输入交给引擎 usage 命令并指定稳定的 --turn。无法获取时保持未知，绝不扫描其他会话。
+
+手动补充历史依据使用 `python3 -B client/operations.py backfill "$RUN" 1 <本项目提交号> docs/PRD.md`，检查结果后加 --apply。仅接受当前工程主线可达的已跟踪普通文件。只发送提交标识、提交时间和依据分类，不推断任何状态。
 
 ## 站点与设备
 
@@ -26,7 +30,7 @@ python3 -B client/flow.py flush "$RUN"
 
 通过站点的秘密环境变量 BF_DEVICES 注册设备，JSON 以随机设备密钥的 SHA-256 小写十六进制摘要为键。值含 device、owner、project、skill。本人设备 owner 为 primary，skill 必须为 buildflow。轮换时先加新摘要，验证后移除旧摘要。吊销时移除指定摘要。新版本生效后用旧密钥验证请求被拒。限流为单 Worker 实例每个入口地址每分钟 180 次写入，不提供跨实例总配额。
 
-托管端 Client 需要 BF_URL、BF_SITE_ACCESS 和 BF_KEY。私有站点服务访问令牌只发往对应站点，设备密钥决定写入范围。可通过受保护的标准输入启动 python3 -B client/relay.py，输入 JSON 包含 url、access、device_key，可选 lf 公私钥对。仅使用内存，不保存密钥。中继只监听该项目的本机 Unix 套接字。中继退出后需重新注入授权。没有连接时客户端可留存待发项。
+每个项目使用不同的设备密钥和对应的服务器登记项。托管端可选择受保护的 BF_URL、BF_SITE_ACCESS 和 BF_KEY 环境变量，或从本机受保护的标准输入运行 `python3 -B client/vault.py save --root . --project BuildFlow`。输入 JSON 仅包含 url、device_key、access，按需加入 lf 两元素密钥数组。用 status 查看布尔状态，remove 移除本机密钥。凭据仅适用于当前工作区。目标网址、设备密钥或 Langfuse 项目变化时拒绝将旧队列重放到新目标。轮换前应先清空离线队列。
 
 ## 飞书归档
 
@@ -36,4 +40,4 @@ python3 -B client/flow.py flush "$RUN"
 
 ## Langfuse
 
-目标为日本区个人项目。目录管理工具只读取标准输入中的访问密钥对，按名称复用已有资源，上传前先确认目标项目。用于执行的本地版本由 Git 记录，云端可管理版本，未审核的远程指令不自动覆盖本机文件。启用 BF_METRICS=1 且提供 LANGFUSE_PUBLIC_KEY 与 LANGFUSE_SECRET_KEY，或使用已授权的中继，才会发送技能事件。只发送标识、阶段、状态、轮次、模式和可用指标。只对完成或失败的结果触发代码评价。凭据不可用时，主站队列与指标队列分别记录回执。不要将真实密钥写入 shell 历史、仓库、终端输出或文档。
+客户端支持日本区项目。连接信息放入当前工作区的钥匙串，或在显式启用 BF_METRICS 的进程中提供 LANGFUSE_PUBLIC_KEY 与 LANGFUSE_SECRET_KEY。一个 Codex 会话对应一个匿名 Session。每次运行有独立 Trace，重试沿用该执行。只处理本技能的状态、阶段序号、指标和判定。资源、评分与离线行为见[资源手册](resources.md)。不要在代码、日志或命令行参数中保存密钥。

@@ -55,3 +55,33 @@ test('iterations, independent stage states, revision references and filtered pag
  assert.equal((await(await call('runs?limit=1')).json()).next,1)
  assert.equal((await(await call('runs?limit=1&cursor=1')).json()).next,null)
 })
+test('usage and historical evidence never advance execution or leak raw input',async()=>{
+ const base={...event(1,'running'),run:'audit'}
+ const sample=(seq,p)=>({...base,seq,payload:{stage:3,project:'BuildFlow',attempt:1,...p}})
+ assert.equal((await put(base)).status,201)
+ const proof={kind:'evidence',revision:'c'.repeat(40),source:'design',committed:Date.now()}
+ const usage={kind:'usage',tokens:172}
+ for(const p of [{...proof,source:'cases'},{...proof,path:'/private'}, {...usage,tokens:-1},{...usage,input:'private'},{...base.payload,quality:101},{...base.payload,checks:4}]){
+  assert.equal((await put(sample(2,p))).status,400)
+ }
+ assert.equal((await put(sample(2,proof))).status,201)
+ assert.equal((await put(sample(3,usage))).status,201)
+ const r=(await(await call()).json()).runs.find(r=>r.run==='audit')
+ assert.deepEqual(r.steps,{5:'running'})
+ assert.equal(r.tokens,172)
+ assert.deepEqual(r.evidence,[3])
+})
+test('one demand per session, with multiple traces and account-scoped exact filtering',async()=>{
+ const id='bf-'+'a'.repeat(32),other='bf-'+'b'.repeat(32)
+ for(const [run,sessionId] of [['one',id],['two',id],['three',other],['bad','not-a-session']]){
+  const e={...event(1),run}
+  e.payload.sessionId=sessionId
+  assert.equal((await put(e)).status,run==='bad'?400:201)
+ }
+ const path='runs?sessionId='+id
+ const data=await(await call(path)).json()
+ assert.deepEqual(data.runs.map(t=>t.run).sort(),['one','two'])
+ assert(data.runs.every(t=>t.sessionId===id))
+ assert.deepEqual((await(await call(path,null,'other')).json()).runs,[])
+ assert.equal((await call('runs?sessionId=bf-')).status,400)
+})

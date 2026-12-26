@@ -16,3 +16,7 @@ node_modules/
 dist/
 __pycache__/
 *.pyc
+
+/.buildflow/
+/openspec/
+.idea/
