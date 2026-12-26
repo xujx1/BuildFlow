@@ -140,7 +140,7 @@ return `<div class="step" role="button" tabindex="0" aria-label="${full[i]} · $
 const project=t=>`<div class="project">${tile(t.p)}<div><b>${projects[t.p][0]}</b><small>${t.title}</small></div></div>`
 const empty='<div class="empty">没有符合条件的执行记录</div>'
 function flow(pool){
-return `<section class="box"><div class="line panelhead"><div class="flex"><h2>任务进度</h2><span class="count">${pool.length}</span></div><div class="legends">${[2,0,1,3,5].map(s=>`<span class="legend"><i class="dot" ${paint(s)}></i>${states[s]||'未开始'}</span>`).join('')}</div><button class="link" onclick="go(1)">全部记录 ${I('right',15)}</button></div>
+return `<section id="demoRunTable" class="box"><div class="line panelhead"><div class="flex"><h2>任务进度</h2><span class="count">${pool.length}</span></div><div class="legends">${[2,0,1,3,5].map(s=>`<span class="legend"><i class="dot" ${paint(s)}></i>${states[s]||'未开始'}</span>`).join('')}</div><button class="link" onclick="go(1)">全部记录 ${I('right',15)}</button></div>
 <div class="scroll"><div class="grid thead"><span>项目 / 任务</span><span>状态</span><div class="steps">${steps.map(n=>`<span>${n}</span>`).join('')}</div><span class="time">执行耗时</span></div>
 ${pool.map(t=>`<div class="grid row interactive" onclick="detail(${t.id})"><button class="openTrace" aria-label="查看${projects[t.p][0]}执行详情">${project(t)}</button>${badge(t.s)}${timeline(t)}<span class="time">${time(dur(t))}</span><span class="end">${I('right',16)}</span></div>`).join('')||empty}</div></section>`}
 
@@ -161,6 +161,12 @@ return `<div class="box device">${machine(d)}<div class="minor">最后心跳　$
 function render(){
 header();const a=active();app.innerHTML=title()+(tab===0?library()+stats(a)+flow(a.filter(t=>t.s!==2))+bottom(a):tab===1?records():clients())+`<div class="foot">BuildFlow · Codex 执行观测　/　合成数据 · 未连接真实客户端</div>`
 if(tab===1)app.querySelector('input').value=query
+window.buildFlowGraph?.(document.getElementById('demoRunTable'),a.filter(t=>t.s!==2).map(t=>({
+ key:trace(t),name:projects[t.p][0],trace:t.title,status:['running','waiting','completed','failed'][t.s],
+ detail:()=>detail(t.id),stage:i=>stageView(t.id,i),
+ stages:full.map((name,i)=>({name,compact:['初始','需求','原型','设计','用例','编码','验证','发布','归档'][i],
+ status:i<t.k?'done':i>t.k?'idle':['running','waiting','completed','failed'][t.s],docs:i<t.k||i===t.k&&t.s===3?1:0}))
+})))
 }
 function show(name,html,drawer=false){
 modal.className=drawer?'drawer':'';modal.innerHTML=`<div class="line"><h2 id="dialogtitle">${name}</h2><button class="x" aria-label="关闭" onclick="modal.close()">${I('x',20)}</button></div>${html}`

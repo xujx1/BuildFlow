@@ -1,0 +1,36 @@
+.bf-wrap{margin-top:20px;isolation:isolate}
+.bf-heading,.bf-toolbar,.bf-help,.bf-name,.bf-card-title,.bf-meta,.bf-status,.bf-doc,.bf-switch,.bf-ctrl,.bf-help span{display:flex;align-items:center}
+.bf-heading,.bf-toolbar,.bf-help,.bf-meta{justify-content:space-between}
+.bf-heading{padding:14px 20px 11px;gap:10px}
+.bf-heading h2{display:flex;align-items:center;gap:9px}
+.bf-switch{padding:3px;background:#f1f4f8;border:1px solid #e6ebf1;border-radius:9px;gap:2px}
+.bf-switch button{padding:5px 12px;border-radius:6px;font-size:13px;color:#607087;gap:6px}
+.bf-switch button[aria-pressed=true]{background:white;color:#087966;box-shadow:0 1px 4px #19314620;font-weight:600}
+.bf-toolbar{padding:0 20px 14px;gap:10px}
+.bf-tag{font-size:13px;border-radius:6px;padding:3px 8px;color:var(--accent);background:var(--wash);white-space:nowrap}
+.bf-name{gap:12px;min-width:0}.bf-name select,.bf-name b,.bf-name strong,.bf-name small{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.bf-name select{max-width:450px;background:#fff url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='13' height='13'%3E%3Cpath fill='none' stroke='%23576070' d='M2 4l4 4 4-4'/%3E%3C/svg%3E") no-repeat right 9px center;appearance:none;border:1px solid #e2e7ed;border-radius:7px;padding:6px 30px 6px 10px;font-weight:550}
+.bf-canvas{height:clamp(342px,28vw,418px);background:#f8fafd;border-block:1px solid #e8edf3;position:relative}
+.bf-canvas .react-flow__node-stage{background:transparent;border:0;border-radius:14px;cursor:pointer}
+.bf-card{height:100%;width:100%;padding:15px 16px;border:1.5px solid #d7dee8;border-radius:13px;background:white;box-shadow:0 2px 3px #152b4510,0 5px 14px #152b4505;display:flex;flex-direction:column;justify-content:space-between;transition:box-shadow .16s,border-color .16s;cursor:grab;color:#1e2b40}
+.bf-card:hover,.react-flow__node:focus-visible .bf-card{border-color:var(--accent);box-shadow:0 0 0 3px var(--wash),0 5px 16px #12304912;cursor:pointer}
+.bf-unknown,.bf-idle{--accent:#708197;--wash:#eff3f8;--border:#d7dee8}
+.bf-done,.bf-completed{--accent:#00856d;--wash:#e0f6ef;--border:#93d5c3}
+.bf-running{--accent:#2865cf;--wash:#e8f1ff;--border:#7aabf2}
+.bf-skipped{--accent:#7854b8;--wash:#f2ecff;--border:#cfbbf2}
+.bf-waiting{--accent:#b96a05;--wash:#fff1d6;--border:#edba60}
+.bf-failed{--accent:#d33e4d;--wash:#ffe9ec;--border:#f39aaa}
+.bf-card{border-color:var(--border)}.bf-card.bf-running,.bf-card.bf-waiting,.bf-card.bf-failed{box-shadow:0 0 0 4px var(--wash)}
+.bf-card-title{gap:9px}.bf-card-title strong{font-size:16px;letter-spacing:.1px}.bf-num{margin-left:auto;color:#8493a9;font:13px ui-monospace,monospace}
+.bf-icon{display:grid;place-items:center;border-radius:9px;background:var(--wash);width:34px;height:34px;color:var(--accent)}
+.bf-meta{font-size:14px;line-height:1.3}.bf-status,.bf-doc{gap:5px}.bf-status{color:var(--accent);font-weight:550}.bf-status i{width:7px;height:7px;border-radius:50%;background:currentColor}
+.bf-doc{color:#3962ad;background:#edf3ff;padding:2px 6px;border-radius:5px;font-size:13px}
+.bf-card .react-flow__handle{width:9px;height:9px;border:2px solid white;background:var(--accent)}
+.bf-ctrl{position:absolute;bottom:12px;right:16px;gap:2px;border:1px solid #dae2ea;background:white;border-radius:9px;box-shadow:0 2px 6px #142b4310;padding:3px;color:#50637c;z-index:6}
+.bf-ctrl span{font-size:12px;width:44px;text-align:center}.bf-ctrl button{width:30px;height:28px;border-radius:5px}.bf-ctrl button:hover{background:#edf6f4}
+.bf-help{font-size:13px;color:#647489;gap:10px;padding:11px 20px}.bf-help span{gap:6px}
+.bf-table[hidden]{display:none}.bf-table .panelhead{display:none}.bf-table{border-radius:0 0 14px 14px;margin-top:0}
+.bf-expanded{overflow:hidden}.bf-wrap.bf-wide{position:fixed;inset:12px;display:flex;flex-direction:column;margin:0;z-index:500;box-shadow:0 0 0 50vmax #101b31aa}
+.bf-wide .bf-canvas{flex:1;min-height:0}
+@media(max-width:980px){.bf-canvas{height:490px}}
+@media(max-width:620px){.bf-canvas{height:404px}.bf-card{padding:12px 10px}.bf-card-title{gap:5px}.bf-icon{width:27px;height:27px}.bf-num{font-size:12px}.bf-card-title strong{font-size:16px}.bf-help span:first-child,.bf-name small{display:none}.bf-meta{font-size:15px}.bf-heading{padding:12px}.bf-toolbar{padding:0 12px 12px}.bf-name{gap:5px}.bf-help{padding:10px 12px;font-size:12px}.bf-switch button{padding:5px 9px}.bf-ctrl{right:8px;bottom:9px}.bf-name select{font-size:13px}.bf-tag{font-size:12px;padding:3px 5px}}

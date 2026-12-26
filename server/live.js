@@ -34,7 +34,7 @@ function pipeline(t,j){
  }).join('')}</div>`
 }
 function runTable(){
- return `<section class="box spacer"><div class="line panelhead"><div class="flex"><h2>${tab?'执行记录':'任务进度'}</h2><span class="count">${current.length}</span></div><small>点击节点查看阶段详情</small></div>
+ return `<section id="runTable" class="box spacer"><div class="line panelhead"><div class="flex"><h2>${tab?'执行记录':'任务进度'}</h2><span class="count">${current.length}</span></div><small>点击节点查看阶段详情</small></div>
  <div class="scroll"><div class="grid thead"><span>项目 / Trace</span><span>当前状态</span><div class="steps">${steps.map(n=>`<span>${n}</span>`).join('')}</div><span class="time">时间跨度</span></div>
  ${current.map((t,j)=>`<div class="grid row"><button class="project openTrace" onclick="openRun(${j})"><span class="tile square" ${paint(pal[t.state])}>${I('terminal',19)}</span><div><b>${esc(t.project)}</b><small title="${esc(t.run)}">${esc(t.device)} · ${esc(t.run.slice(0,9))}</small>${tab?`<small>${stamp(t.occurred)}</small>`:''}</div></button>
  <div>${badge(t.state)}${t.missing?`<small class="missing">缺 ${t.missing} 条</small>`:''}</div>${pipeline(t,j)}<span class="time">${duration(t.started===t.occurred||t.missing?null:t.occurred-t.started)}</span><button class="end" aria-label="执行详情" onclick="openRun(${j})">${I('right')}</button></div>`).join('')||blank(all.length?'没有符合筛选条件的执行。':'尚未收到 BuildFlow 技能上报的执行记录。')}</div></section>`
@@ -73,6 +73,12 @@ function render(){
  ${failed?'<p role="alert" class="hint" style="--color:#b67707;--tint:#fff3df">暂时无法读取执行状态。仅保留上次成功同步的数据。</p>':''}
  ${!loaded?blank(failed?'请稍后重试':'正在读取个人工作区…'):tab===3?library():tab===2?deviceList():toolbar+(tab?'':cards())+runTable()+(tab?'':library()+deviceList())}
  <div class="foot">BuildFlow · 仅记录明确启用的技能任务 · 每 5 秒刷新</div>`
+ window.buildFlowGraph(tab===0?$('runTable'):null,current.map((t,i)=>({
+  key:t.device+'/'+t.run,name:t.project,trace:t.device+' · '+t.run.slice(0,9),status:t.state,
+  stage:n=>openRun(i,n),detail:()=>openRun(i),
+  stages:full.map((name,n)=>({name,compact:['初始','需求','原型','设计','用例','编码','验证','发布','归档'][n],status:t.steps[n]||'unknown',
+   docs:materials.filter(d=>d.project===t.project&&d.stage===n&&(!d.run||d.run===t.run&&d.device===t.device)).length}))
+ })))
 }
 function search(input){
  const start=input.selectionStart
@@ -83,8 +89,12 @@ async function refresh(){
  busy=true
  try{
  const [runs,ds,m]=await Promise.all([pages('/v1/runs','runs'),get('/v1/devices'),get('/v1/materials')])
- all=runs;devices=ds.devices;materials=m;loaded=true;failed=false;lastUpdate=Date.now()
- }catch{failed=true}finally{busy=false;render()}
+ const unchanged=loaded&&!failed&&JSON.stringify([runs,ds.devices,m])===JSON.stringify([all,devices,materials])
+ lastUpdate=Date.now()
+ if(unchanged){document.querySelector('.titlebar button').innerHTML=I('pulse')+'更新于 '+stamp(lastUpdate);return}
+ all=runs;devices=ds.devices;materials=m;loaded=true;failed=false
+ }catch{failed=true}finally{busy=false}
+ render()
 }
 function show(title,html){
  const modal=$('modal')

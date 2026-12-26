@@ -4,7 +4,7 @@
 
 ## 本机运行
 
-需要 Node.js 24、Python 3.9 或更新版本。执行 `npm ci`，再运行 `npm start`。在本机打开 http://127.0.0.1:48763/ 。该入口只绑定回环地址，模拟单一用户。首次使用时没有记录。打开 /demo 或直接在浏览器中打开 [独立 HTML](server/public/index.html) 体验合成项目。
+需要 Node.js 24、Python 3.9 或更新版本。执行 `npm ci`，再运行 `npm start`。在本机打开 http://127.0.0.1:48763/ 。该入口只绑定回环地址，模拟单一用户。首次使用时没有记录。打开 /demo 体验合成项目。运行 `node scripts/prototype.mjs` 可导出 dist/BuildFlow-ReactFlow.html，下载后离线查看节点图。未构建时也可使用[基础列表原型](server/public/index.html)。
 
 从 BuildFlow 根目录执行 `scripts/codex-buildflow`，即可为该次 Codex 启动指定飞书 MCP。明确使用 `$buildflow` 运行个人研发任务。日常对话不启动采集。只读运行不需要绑定 GitHub、额外的模型或飞书账号。
 

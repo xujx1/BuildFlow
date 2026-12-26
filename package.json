@@ -11,6 +11,15 @@
     "test:browser": "node test/browser.mjs"
   },
   "devDependencies": {
-    "wrangler":"4.92.0","drizzle-kit":"0.31.10","drizzle-orm":"0.45.2","playwright-core":"1.65.2","esbuild":"0.27.3"
+    "drizzle-kit": "0.31.10",
+    "drizzle-orm": "0.45.2",
+    "esbuild": "0.27.3",
+    "playwright-core": "1.65.2",
+    "wrangler": "4.92.0"
+  },
+  "dependencies": {
+    "@xyflow/react": "12.12.1",
+    "react": "19.2.6",
+    "react-dom": "19.2.6"
   }
 }
