@@ -1,0 +1,203 @@
+<!doctype html>
+<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>BuildFlow · Codex 执行观测</title>
+<style>
+*{box-sizing:border-box} :root{--ink:#182336;--mut:#677589;--line:#e5e9ef;--green:#078976;--bg:#f6f8fb;--soft:#f7f9fb}
+body{margin:0;background:var(--bg);color:var(--ink);font:14px/1.5 -apple-system,BlinkMacSystemFont,"PingFang SC","Microsoft YaHei",sans-serif;-webkit-font-smoothing:antialiased;font-variant-numeric:tabular-nums}
+button,select,input{color:inherit;font:inherit;cursor:pointer;background:none;border:0;padding:0}button, .flex,nav,.logo,.pill,.navbtn,.square{display:inline-flex;align-items:center;gap:8px}button{justify-content:center;white-space:nowrap}button:hover{color:var(--green)}input{cursor:text}svg{flex:none;display:block}h1,h2,h3,p{margin:0}h1{font-size:26px;letter-spacing:-.7px}h2{font-size:17px;letter-spacing:-.3px}h3{font-size:15px}small,.minor{font-size:13px;color:var(--mut)}.mut{color:var(--mut)}.line{display:flex;align-items:center;justify-content:space-between;gap:14px}.wrap{max-width:1440px;width:92%;margin:auto}header{background:white;border-bottom:1px solid var(--line)}header .wrap{height:68px}.logo{font-size:22px;font-weight:730;letter-spacing:-.9px;gap:10px}nav{gap:30px;margin-left:52px;height:68px}.navbtn{height:100%;font-weight:550;color:#536175;position:relative}.navbtn.active,.link{color:var(--green)}.active:after{position:absolute;content:'';bottom:0;left:0;right:0;background:var(--green);height:3px;border-radius:4px 4px 0 0}.avatar{background:#d8f4ec;color:#077262;border-radius:100%;height:33px;width:33px;display:grid;place-items:center;font-weight:650}.demo{color:#57677a;background:#f4f6fa;border:1px solid var(--line);font-size:13px;height:29px;padding:0 10px;border-radius:7px}.sep{width:1px;height:22px;background:var(--line);margin:0 8px}
+main{padding:29px 0 45px}.tools{display:flex;align-items:center;gap:10px;flex-wrap:wrap}.ctrl,.select{height:36px;display:inline-flex;align-items:center;gap:8px;border:1px solid #dfe4ea;border-radius:8px;padding:0 12px;background:white;box-shadow:0 1px 2px #23354e05;font-weight:500;position:relative}.ctrl:hover,.select:hover{border-color:#99cfc5}.select select{appearance:none;position:absolute;inset:0;opacity:0;width:100%}.select:focus-within{outline:2px solid teal}.select svg{color:#657589}.ctrl svg{color:#516178}.stats{display:grid;grid-template-columns:repeat(4,1fr);gap:16px;margin:22px 0 20px}.box{background:white;border:1px solid #e2e7ed;border-radius:14px;box-shadow:0 2px 4px #23354e03;overflow:hidden}.metric{padding:18px 20px;position:relative;display:block;text-align:left}.metric .flex{color:#506075;font-size:14px;font-weight:500}.square{height:29px;width:29px;justify-content:center;background:var(--tint);color:var(--color);border-radius:8px}.num{font-size:31px;line-height:1.2;letter-spacing:-1px;font-weight:640;margin-top:11px}.spark{position:absolute;width:42%;height:46px;right:16px;bottom:16px}.panelhead{padding:18px 22px;min-height:63px}.count{border-radius:6px;padding:1px 7px;color:#526176;background:#f0f3f7;font-size:13px;font-weight:600}.legends{display:flex;gap:18px;align-items:center;color:var(--mut);font-size:13px}.legend{display:flex;align-items:center;gap:6px}.dot{display:inline-block;width:8px;height:8px;background:var(--color);border-radius:50%;flex:none}.link{font-size:14px;font-weight:500}.link:hover{text-decoration:underline}
+.grid{display:grid;grid-template-columns:minmax(219px,1.6fr) 105px minmax(480px,4.5fr) 90px 22px;align-items:center;gap:8px;width:100%;padding:0 22px;text-align:left;min-width:970px}.thead{background:#f8fafc;color:#69778a;font-size:13px;height:39px;border-block:1px solid #edf0f4}.row{min-height:68px;white-space:normal}.row+.row,.event+.event,.machine+.machine{border-top:1px solid #eff1f5}.row:hover,.event:hover,.machine:hover{background:#f7fbfb;color:inherit}.project{display:flex;align-items:center;gap:12px;min-width:0}.project>div{min-width:0}.project b,.ell{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-size:15px;font-weight:570}.project small{display:block;margin-top:2px}.tile{width:37px;height:37px;border-radius:10px;flex:none}.pill{color:var(--color);background:var(--tint);border-radius:6px;padding:4px 9px;font-size:13px;font-weight:550;gap:6px;justify-self:start;white-space:nowrap}.pill .dot{width:6px;height:6px}.steps{display:grid;grid-template-columns:repeat(9,1fr);align-items:center;text-align:center}.step{height:36px;display:grid;place-items:center;position:relative}.step:before,.step:after{content:'';position:absolute;height:2px;background:var(--track,#e7ebf0);width:50%;left:0}.step:after{left:50%;background:var(--next,#e7ebf0)}.step:first-child:before,.step:last-child:after{display:none}.node{border-radius:50%;display:grid;place-items:center;z-index:1;width:19px;height:19px;color:white;background:var(--color)}.node.wait{border:2px solid #dce2e9;background:white;width:14px;height:14px}.node.current{box-shadow:0 0 0 4px var(--tint);width:20px;height:20px}.time{text-align:right;font-variant-numeric:tabular-nums;font-size:14px}.end{justify-self:end;color:#94a0af}.bottom{display:grid;grid-template-columns:1.68fr 1fr;gap:20px;margin-top:20px}.event,.machine{display:flex;text-align:left;justify-content:flex-start;width:100%;gap:13px;padding:13px 22px;white-space:normal}.event time{font:13px ui-monospace,monospace;color:var(--mut)}.event b{font-weight:550;white-space:nowrap}.event .desc{color:#566577;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.event .end,.machine .end{margin-left:auto}.machine .square{background:#f2f5f9;color:#5f7085}.machine small{display:block}.machine .end{font-size:13px}.machine b{font-weight:560}.empty{padding:52px 14px;text-align:center;color:var(--mut)}.scroll{overflow:auto}.tabletools{margin:18px 0;flex-wrap:wrap}.search input{width:200px;outline:none}.search:focus-within{border-color:var(--green)}.spacer{margin-top:20px}.mono{font-family:ui-monospace,monospace;font-size:13px}.records{grid-template-columns:minmax(245px,2fr) 1fr 1fr 1fr 1.2fr 90px 75px 22px}.devices{display:grid;grid-template-columns:repeat(3,1fr);gap:18px;margin-top:22px}.device{padding:20px}.device .machine{padding:0 0 15px}.device .machine:hover{background:white}.device .stats2{margin:14px 0;display:flex;gap:28px}.stats2 b{display:block;font-size:19px}.device .link{border-top:1px solid var(--line);padding-top:15px;width:100%;justify-content:space-between}
+dialog{border:none;color:inherit;border-radius:16px;padding:25px;width:min(92%,490px);box-shadow:0 12px 60px #16273620}dialog::backdrop{background:#0e1d3554}dialog.drawer{margin:0 0 0 auto;height:100dvh;max-height:none;width:min(570px,100%);max-width:100%;border-radius:0;padding:24px 28px}dialog h2{font-size:19px}dialog p{margin-top:16px;line-height:1.8;color:#4e5d70}.x{width:32px;height:32px;border-radius:8px;background:#f4f6f9}.detail{padding:18px;margin:20px 0;background:var(--soft);border-radius:12px}.facts{display:grid;grid-template-columns:1fr 1fr;gap:15px;margin-top:18px}.facts small{display:block;margin-bottom:4px}.stage{display:flex;align-items:center;gap:10px;padding:10px 0}.rail{flex:1;height:9px;border-radius:3px;background:#f0f3f6;position:relative}.rail i{display:block;position:absolute;height:100%;border-radius:3px}.stage .minor{min-width:57px;text-align:right}.stage em{width:70px;font-style:normal}.log{padding:12px 0;border-top:1px solid var(--line);display:flex;gap:16px}.log time{color:var(--mut)}.hint{border-left:3px solid var(--color);padding:12px;background:var(--tint);margin:16px 0;border-radius:3px 8px 8px 3px}.foot{margin-top:24px;text-align:center;font-size:13px;color:var(--mut)}
+@media(max-width:1100px){.wrap{width:95%}.metric{padding:15px}.bottom{grid-template-columns:1.45fr 1fr}.grid:not(.records){grid-template-columns:minmax(181px,1.55fr) 84px minmax(410px,4.5fr) 72px 16px;min-width:830px;padding:0 14px;gap:6px}.project{gap:8px}.spark{width:37%;right:10px}.project b{font-size:14px}.devices{grid-template-columns:1fr 1fr}nav{margin-left:32px;gap:21px}}
+@media(max-width:900px){.bottom{grid-template-columns:1fr}.legends{gap:10px}.stats{grid-template-columns:repeat(2,1fr);gap:12px}.spark{width:45%}.wrap{width:94%}.panelhead{padding:15px}.grid:not(.records){min-width:0;grid-template-columns:1fr auto auto 15px;gap:12px;padding:14px 16px}.grid:not(.records) .steps{grid-row:2;grid-column:1/-1}.grid:not(.records).thead{display:none}.step{height:44px;align-items:start}.step:before,.step:after{top:10px}.node{margin-top:1px}.node.wait{margin-top:4px}.step:after{z-index:0}.step label{position:absolute;bottom:0;font-size:12px;color:var(--mut)}.navbtn svg,.avatar,.sep{display:none}nav{margin-left:22px}.line.titlebar{flex-wrap:wrap}.device{padding:16px}}
+@media(min-width:901px){.step label{display:none}}
+@media(max-width:670px){.wrap{width:92%}header .wrap{height:103px;align-items:flex-start;padding-top:15px;position:relative}nav{position:absolute;bottom:0;left:0;right:0;margin:0;justify-content:space-around;height:47px;gap:10px}.navbtn svg{display:block}.logo{font-size:20px}main{padding-top:19px}h1{font-size:22px}.tools{gap:7px}.metric{padding:12px}.metric .flex{font-size:13px}.num{font-size:25px}.spark{height:32px;width:36%;bottom:11px}.panelhead .legends{display:none}.grid:not(.records){gap:7px;padding:13px 10px}.time{font-size:12px}.tile{width:31px;height:31px}.pill{padding:3px 6px;font-size:12px}.project small{font-size:12px}.step label{font-size:12px;white-space:nowrap}.step .node{transform:scale(.86)}.stats{margin:15px 0}.event,.machine{padding:12px;gap:8px}.event{display:grid;grid-template-columns:auto auto 1fr auto}.event .desc{grid-row:2;grid-column:3/-1;font-size:13px}.event .end{display:none}.devices{grid-template-columns:1fr}dialog.drawer{padding:18px}.search{width:100%}.search input{width:100%}.ctrl,.select{font-size:13px;padding:0 9px}.panelhead{min-height:54px}.line{gap:9px}.facts{font-size:13px}.metric .square{width:24px;height:24px}.row .pill .dot{display:none}}
+@media(max-width:900px){
+.records.thead{display:none}.grid.records.row{grid-template-columns:1fr 1fr 1fr auto;gap:8px;min-width:0;padding:15px 14px;font-size:13px}
+.records .project{grid-column:1/3}.records .pill{justify-self:end}.records .end{grid-column:4;grid-row:1}.records .minor{grid-column:3/5;text-align:right}
+.records .time{text-align:left;color:var(--mut);font-size:12px}.records .time:nth-child(6):before{content:"耗时 "}.records .time:nth-child(7):before{content:"Token "}.records .time:nth-child(7){grid-column:2/5}
+}
+@media(max-width:420px){.grid:not(.records){grid-template-columns:minmax(0,1fr) auto auto 12px}.project small{overflow:hidden;white-space:nowrap;text-overflow:ellipsis}.metric .num{font-size:22px}.spark{width:31%}.step label{font-size:11px}}
+.library{padding:18px 22px;margin:18px 0}.localsteps,.phasebar,.rounds{display:flex;gap:6px;flex-wrap:wrap}.localsteps{margin-top:14px}.localsteps button,.phasebar button,.rounds button{background:var(--soft);border:1px solid var(--line);padding:8px;border-radius:8px;font-size:13px;color:var(--mut);flex:auto}.localsteps .hasdoc,.phasebar .chosen,.rounds .chosen{background:#e8f8f4;color:#007f69;border-color:#8fd8c9}.phasebar{margin:18px 0 24px}.phasebar button{padding:7px 5px}.localsteps button:hover,.phasebar button:hover,.rounds button:hover{border-color:var(--green)}.interactive,.step,summary{cursor:pointer}.step label{pointer-events:none}.step:hover .node,.step:focus-visible .node{outline:3px solid #b8dcfa;outline-offset:2px}.openTrace{justify-content:start;text-align:left;min-width:0}.inspect{width:100%;text-align:left;border-radius:6px}.inspect:hover{background:#effaf7}.inspect>svg{color:#8d9bab}.artifact,.artifactDemo{margin-top:12px;display:flex;align-items:center;gap:12px;border-radius:10px;border:1px solid var(--line);padding:16px;color:inherit;text-decoration:none}.artifactDemo{display:block}.artifact:hover{border-color:var(--green)}.artifact small{display:block}.artifact .link{margin-left:auto;display:flex;align-items:center;white-space:nowrap}.artifactDemo summary span{float:right}
+@media(max-width:670px){.library{padding:13px}.localsteps,.phasebar{display:grid;grid-template-columns:repeat(3,1fr)}.localsteps button{padding:8px 3px;gap:4px}.artifact{padding:10px;gap:7px}.inspect{gap:6px}.openTrace .project{max-width:100%}}
+</style></head>
+<body><header><div class="wrap line" id="bar"></div></header><main class="wrap" id="app"></main><dialog id="modal"></dialog>
+<script>
+
+document.addEventListener('keydown',e=>{if(e.target.matches('.step[role=button]')&&['Enter',' '].includes(e.key)){e.preventDefault();e.target.click()}})
+const icons={
+ grid:'M3 3h7v7H3z M14 3h7v7h-7z M3 14h7v7H3z M14 14h7v7h-7z',
+ list:'M9 5h12M9 12h12M9 19h12M3 5h1M3 12h1M3 19h1',
+ monitor:'M3 4h18v13H3zM8 21h8M12 17v4',
+ laptop:'M4 16V5h16v11M2 17h20l-1 2H3z',
+ down:'m6 9 6 6 6-6',right:'m9 6 6 6-6 6',x:'M6 6l12 12M6 18 18 6',
+ pulse:'M2 12h5l3-9 4 18 3-9h5',clock:'M21 12a9 9 0 1 1-18 0 9 9 0 1 1 18 0 M12 7v5l3 2',
+ check:'m5 12 4 4L19 6',done:'M21 12a9 9 0 1 1-18 0 9 9 0 1 1 18 0 M8 12l3 3 5-6',
+ token:'m12 2 10 5-10 5L2 7zM2 12l10 5 10-5M2 17l10 5 10-5',
+ date:'M4 5h16v16H4zM8 3v4m8-4v4M4 10h16',
+ folder:'M3 5h7l2 3h9v12H3z',
+ search:'M17 10a7 7 0 1 1-14 0 7 7 0 1 1 14 0M15 15l6 6',
+ book:'M12 6Q7 3 2 5v14q5-2 10 1 5-3 10-1V5q-5-2-10 1v14',
+ pie:'M10 3a9 9 0 1 0 11 11H10z M14 2v8h8a9 9 0 0 0-8-8z',
+ plane:'M2 10 22 2l-8 20-3-9zM11 13 22 2',
+ leaf:'M20 3C18 7 2 2 4 15q2 7 10 5c7-2 7-11 6-17M3 22l12-12',
+ music:'M9 17V5l12-2v13M9 9l12-2M9 17a3 3 0 1 1-6 0 3 3 0 0 1 6 0M21 16a3 3 0 1 1-6 0 3 3 0 0 1 6 0',
+ info:'M21 12a9 9 0 1 1-18 0 9 9 0 1 1 18 0 M12 16v-5h-1M12 7h.01',
+ alert:'M12 6v7M12 17h.01',play:'M6 4l13 8-13 8z',pause:'M8 5v14M16 5v14',
+ dots:'M5 12h.1M12 12h.1M19 12h.1',terminal:'m4 6 6 6-6 6M13 18h7',
+ copy:'M8 8h12v13H8zM4 16V3h12'
+}
+const I=(n,w=17,sw=1.8)=>`<svg width="${w}" height="${w}" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="${sw}" stroke-linecap="round" stroke-linejoin="round"><path d="${icons[n]}"/></svg>`
+const colors=[['#3174e7','#eaf2ff'],['#c77a0c','#fff4dd'],['#05977e','#e4f7f1'],['#df525b','#ffebed'],['#805ad8','#f1ebff'],['#79879b','#f1f4f8']]
+const paint=i=>`style="--color:${colors[i][0]};--tint:${colors[i][1]}"`
+const states=['执行中','待确认','已完成','异常'],steps=['初始化','需求','原型','设计','测试设计','编码','验证','发布','归档'],full=['项目初始化','需求澄清','产品原型','技术方案','测试设计','编码实现','集成验证','站点发布','知识归档']
+const projects=[['拾页书架','book',0],['Orbit 数据看板','pie',4],['漫游计划','plane',1],['青芽习惯','leaf',2],['声屿播放器','music',3]]
+const machines=['MacBook Pro','Mac mini','Studio PC']
+const pad=n=>String(n).padStart(2,'0'),time=n=>[n/3600,n/60%60,n%60].map(x=>pad(Math.floor(x))).join(':'),fmt=n=>n>=1e6?(n/1e6).toFixed(2)+'M':n>=1000?(n/1000).toFixed(1)+'K':String(n)
+let tab=0,proj=-1,period=0,filter=-1,device=-1,query='',seconds=0,playing=false
+let now=()=>15*3600+38*60+26+seconds
+const sample=[
+[0,0,5,0,1922,85240,'实现书籍详情页','正在编写阅读进度组件'],
+[1,0,6,1,1346,63100,'优化趋势图布局','正在运行图表响应式测试'],
+[2,1,2,0,762,29440,'设计行程时间轴','等待你在 Codex 中确认移动端原型'],
+[3,0,4,2,515,20100,'增加连续打卡统计','正在补充跨月边界用例'],
+[4,3,6,1,1094,52450,'修复播放队列','切歌后播放位置未重置，断言失败']
+]
+const archive=['调整首页排版','适配平板导航','添加空状态','优化加载提示','更新配色方案','支持快捷搜索','完善键盘操作','修复长标题换行','添加排序选项','精简资源体积','补充表单校验','更新项目说明']
+const tasks=sample.map(([p,s,k,d,dur,tok,title,msg],id)=>({p,s,k,d,dur,tok,title,msg,id,day:0,at:now()-[3,12,138,24,67][id]}))
+for(let i=0;i<75;i++)tasks.push({id:i+5,p:i%5,s:2,k:8,d:i%3,dur:460+i*91%2100,tok:20530+i*19471%105000,title:archive[i%12],msg:'已保存项目总结',day:i<12?0:1+Math.floor((i-12)/11),at:now()-360-(i<12?i:i%11)*1830})
+const badge=s=>`<span class="pill" ${paint(s)}><i class="dot"></i>${states[s]}</span>`
+const tile=p=>`<span class="tile square" ${paint(projects[p][2])}>${I(projects[p][1],21,1.9)}</span>`
+const initial=structuredClone(tasks)
+function replay(){if(seconds>=60){seconds=0;tasks.splice(0,tasks.length,...structuredClone(initial))}playing=!playing;render()}
+const rid=t=>'BF-'+(1086-t.id),trace=t=>'demo-'+(81173454-t.id*231).toString(16)
+const dur=t=>t.dur+(t.s===0?seconds:0),last=t=>t.at+(t.s===0?seconds:0)
+const date=t=>['今天','昨天'][t.day]||t.day+' 天前'
+const active=()=>tasks.filter(t=>t.day<=period*6&&(proj<0||t.p===proj))
+const select=(kind,icon,items,val)=>`<label class="select">${I(icon,16)}${items[val+1]}${I('down',14)}<select aria-label="${items[0]}" onchange="change('${kind}',+this.value)">${items.map((n,i)=>`<option value="${i-1}" ${val===i-1?'selected':''}>${n}</option>`).join('')}</select></label>`
+const go=(i,s=-1,d=-1)=>{tab=i;filter=s;device=d;query='';render();window.scrollTo(0,0)}
+function change(k,v){if(k==='proj')proj=v;if(k==='period')period=v+1;if(k==='filter')filter=v;if(k==='device')device=v;render()}
+function header(){
+bar.innerHTML=`<div class="flex"><button class="logo" onclick="proj=-1;period=0;go(0)"><svg width="32" height="32" viewBox="0 0 32 32" aria-hidden="true"><path d="M2 8 16 1l14 7-14 7z" fill="#0db896"/><path d="m2 12 14 7 14-7v6l-14 7-14-7z" fill="#008b78"/><path d="m2 22 14 7 14-7v3l-14 7-14-7z" fill="#164d50"/></svg>BuildFlow</button>
+<nav>${['执行概览','执行记录','客户端'].map((n,i)=>`<button class="navbtn ${tab===i?'active':''}" onclick="go(${i})">${I(['grid','list','monitor'][i])}${n}</button>`).join('')}</nav></div>
+<div class="flex"><button class="demo" onclick="info()">${I('info',15)}演示数据</button><span class="sep"></span><span class="avatar">X</span></div>`}
+const filters=()=>select('proj','folder',['全部项目',...projects.map(p=>p[0])],proj)+select('period','date',['今天','近 7 天'],period-1)
+const title=()=>`<div class="line titlebar"><div class="flex"><h1>${['Codex 执行概览','执行记录','客户端'][tab]}</h1></div><div class="tools">${tab===2?'':filters()}${tab===0?`<button title="每 5 秒模拟一次客户端上报" class="ctrl" onclick="replay()">${I(playing?'pause':'play',15)}${playing?'暂停回放':seconds>=60?'重新回放':'模拟回放'}</button>`:''}</div></div>`
+function spark(i,color){
+const series=[[6,7,7,13,12,18,12,15,11,15,21,18,22,29,24,24,30,33],[5,5,5,12,12,12,12,7,7,7,7,7,17,17,17,17,17,17],[5,8,7,9,16,14,19,17,23,21,24,27,23,26,32,31,36,37],[6,12,8,17,13,23,16,19,14,12,20,24,20,30,21,25,35,30]][i]
+const path=series.map((n,j)=>(j?'L':'M')+(j*7)+' '+(42-n)).join(' ')
+return `<svg aria-hidden="true" class="spark" viewBox="0 0 124 46" preserveAspectRatio="none"><defs><linearGradient x1="0" y1="0" x2="0" y2="1" id="f${i}"><stop stop-color="${color}" stop-opacity=".20"/><stop offset="1" stop-color="${color}" stop-opacity="0"/></linearGradient></defs><path d="${path} L119 46H0Z" fill="url(#f${i})"/><path d="${path}" fill="none" stroke="${color}" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/></svg>`
+}
+function stats(all){
+return `<section class="stats">${['执行中','待确认','已完成','Token 消耗'].map((n,i)=>{
+let c=[0,1,2,4][i],val=i===3?fmt(all.reduce((a,t)=>a+t.tok,0)):all.filter(t=>t.s===i).length
+return `<button class="box metric" ${paint(c)} onclick="${i===3?'usage()':`go(1,${i})`}"><div class="flex"><span class="square">${I(['pulse','clock','done','token'][i],17,2)}</span>${n}</div><div class="num">${val}</div>${proj===-1&&!period?spark(i,colors[c][0]):''}</button>`}).join('')}</section>`
+}
+const localDocs=/*LOCAL_DOCS*/null
+function library(){
+ if(!localDocs)return ''
+ return `<section class="box library"><div class="line"><div><h2>BuildFlow · 阶段资料</h2><small>本机项目 · 飞书归档 · 不计入模拟统计</small></div><span class="count">${localDocs.filter(d=>d.url).length} 份文档</span></div>
+ <div class="localsteps">${full.map((name,i)=>`<button onclick="stageView(-1,${i})" class="${localDocs.some(d=>d.stage===i)?'hasdoc':''}">${I(localDocs.some(d=>d.stage===i)?'book':'dots',16)}${name}</button>`).join('')}</div></section>`
+}
+function timing(t,i){
+ const w=[1,4,3,3,2,9,5,2,1], sum=k=>w.slice(0,k).reduce((a,b)=>a+b,0)
+ const point=k=>last(t)-dur(t)+Math.round(dur(t)*sum(k)/sum(t.k+1))
+ return [point(i),point(i+1)]
+}
+function stageView(id,i,round=0){
+ const local=id===-1
+ if(local&&!localDocs)return
+ const t=tasks[id],s=local?5:i<t.k?2:i===t.k?t.s:5
+ const docs=local?localDocs.filter(d=>d.stage===i):[]
+ const status=local?(docs.length?'有阶段资料':'未采集'):states[s]||'未开始'
+ const repeat=id===4&&i===6
+ const n=round||(repeat?2:1)
+ const available=!local&&s!==5
+ let [start,end]=available?timing(t,i):[0,0]
+ if(repeat){const middle=start+Math.floor((end-start)*.4);if(n===1)end=middle;else start=middle}
+ const result=local?['创建独立个人项目。','确认 Codex 负责研发执行，站点只读展示进度。','明确九阶段节点、轮次切换及文档查看方式。','拟定 Client 上报、Server 展示、飞书归档和数据库方案。'][i]||'此阶段尚未关联资料或执行记录。':!available?'该阶段还未开始，暂时没有执行记录。':repeat&&n===1?'首次验证未通过，播放队列切换后仍保留上一首的进度。':i===t.k?t.msg:['建立独立的演示项目。','核对使用场景和验收条件。','完成页面布局与交互预览。','整理数据结构与实现方案。','覆盖正常、空值和异常路径。','完成本轮开发。','验证通过。','已完成模拟发布。','归档本轮资料。'][i]
+ const artifact=['项目说明','产品需求文档','交互原型说明','技术方案','测试用例','开发记录','验证报告','发布记录','迭代复盘'][i]
+ const content=local?docs.map(d=>`<a class="artifact" href="${d.url}" target="_blank" rel="noopener noreferrer"><span class="square" ${paint(0)}>${I('book')}</span><div><b>${d.title}</b><small>飞书文档 · 已回读核验</small></div><span class="link">打开飞书 ${I('right',14)}</span></a>`).join(''):available&&[2,3].includes(s)?`<details class="artifactDemo"><summary>${artifact} · 第 ${n} 轮 <span class="minor">查看示例</span></summary><p>${projects[t.p][0]} / ${t.title}</p><p>${result}</p>${repeat?`<p>预期位置 0 秒，实际位置 ${n===1?26:18} 秒。请回到 Codex 核对播放进度初始化。</p>`:''}</details>`:''
+ const phase=local?'本机项目':available?'第 '+n+' 轮':'暂无轮次'
+ const nav=full.map((name,j)=>`<button aria-label="${name}" aria-pressed="${j===i}" onclick="stageView(${id},${j})" class="${j===i?'chosen':''}">${steps[j]}</button>`).join('')
+ show('阶段详情',`<div class="line spacer"><button class="link" onclick="${local?'modal.close()':`detail(${id})`}">${local?'返回概览':'返回执行详情'}</button><small>${local?'BuildFlow · 本机资料':projects[t.p][0]+' · '+trace(t)}</small></div>
+ <div class="phasebar">${nav}</div>
+ <div class="line"><h2>${full[i]}</h2><span class="pill" ${paint(local&&docs.length?0:s)}>${status}</span></div>
+ <div class="hint" ${paint(local&&docs.length?0:s)}>${result}</div>
+ <div class="line"><h3>执行轮次</h3>${repeat?`<div class="rounds">${[1,2].map(j=>`<button class="${j===n?'chosen':''}" onclick="stageView(${id},${i},${j})">第 ${j} 轮</button>`).join('')}</div>`:`<small>${phase}</small>`}</div>
+ ${available?`<div class="detail"><div class="line"><span>阶段耗时</span><b>${time(end-start)}</b></div><div class="facts"><div><small>开始时间</small>${time(start)}</div><div><small>${s===0?'最后上报':s===1?'等待确认':'结束时间'}</small>${time(end)}</div></div></div>`:`<p class="minor">${local?'尚未接入真实 Trace，暂无可核实的轮次或耗时。':'等待客户端上报。'}</p>`}
+ <h3 class="spacer">阶段产物</h3>${content||'<div class="detail mut">暂无已归档的文档</div>'}
+ ${available?`<h3 class="spacer">阶段事件</h3><div class="log"><time>${time(start)}</time>进入${full[i]}</div><div class="log"><time>${time(end)}</time>${result}</div>`:''}
+ <div class="foot">${local?'文档权限由飞书控制，归档不代表阶段通过。':'演示数据 · 未上传到飞书'}</div>`,true)
+ modal.querySelector('.chosen').focus({preventScroll:true})
+}
+
+function timeline(t){
+return `<div class="steps">${steps.map((name,i)=>{
+const s=i<t.k?2:i===t.k?t.s:5
+return `<div class="step" role="button" tabindex="0" aria-label="${full[i]} · ${states[s]||'未开始'}" onclick="event.stopPropagation();stageView(${t.id},${i})" title="${full[i]} · ${states[s]||'未开始'}" style="${i<=t.k?'--track:#74cdb9;':''}${i<t.k?'--next:#74cdb9':''}"><span class="node ${s===5?'wait':s!==2?'current':''}" ${paint(s)}>${s===5?'':I(['dots','pause','check','alert'][s],s===0?17:14,s===0?4:3)}</span><label>${i===4?'用例':name}</label></div>`}).join('')}</div>`
+}
+const project=t=>`<div class="project">${tile(t.p)}<div><b>${projects[t.p][0]}</b><small>${t.title}</small></div></div>`
+const empty='<div class="empty">没有符合条件的执行记录</div>'
+function flow(pool){
+return `<section class="box"><div class="line panelhead"><div class="flex"><h2>任务进度</h2><span class="count">${pool.length}</span></div><div class="legends">${[2,0,1,3,5].map(s=>`<span class="legend"><i class="dot" ${paint(s)}></i>${states[s]||'未开始'}</span>`).join('')}</div><button class="link" onclick="go(1)">全部记录 ${I('right',15)}</button></div>
+<div class="scroll"><div class="grid thead"><span>项目 / 任务</span><span>状态</span><div class="steps">${steps.map(n=>`<span>${n}</span>`).join('')}</div><span class="time">执行耗时</span></div>
+${pool.map(t=>`<div class="grid row interactive" onclick="detail(${t.id})"><button class="openTrace" aria-label="查看${projects[t.p][0]}执行详情">${project(t)}</button>${badge(t.s)}${timeline(t)}<span class="time">${time(dur(t))}</span><span class="end">${I('right',16)}</span></div>`).join('')||empty}</div></section>`}
+
+
+const machine=d=>`<div class="machine"><span class="square tile">${I(d===0?'laptop':'monitor',20)}</span><div><b>${machines[d]}</b><small>${d===2?'Windows':'macOS'} · ${tasks.filter(t=>t.d===d&&t.s===0).length} 个任务执行中</small></div><span class="end flex" style="color:var(--green)"><i class="dot" ${paint(2)}></i>在线</span></div>`
+function bottom(all){
+return `<div class="bottom"><section class="box"><div class="line panelhead"><h2>最新事件</h2><span class="minor">回放时间 ${time(now())}</span></div>${all.slice().sort((a,b)=>a.day-b.day||last(b)-last(a)).slice(0,5).map(t=>`<button class="event" onclick="detail(${t.id})"><time>${time(last(t))}</time><i class="dot" ${paint(t.s)}></i><b>${projects[t.p][0]}</b><span class="desc">${t.msg}</span><span class="end">${I('right',15)}</span></button>`).join('')}</section>
+<section class="box"><div class="line panelhead"><div class="flex"><h2>客户端</h2><span class="count">3</span></div><button class="link" onclick="go(2)">查看全部 ${I('right',15)}</button></div>${machines.map((n,i)=>`<button class="machine" style="padding:0" onclick="go(1,-1,${i})">${machine(i)}</button>`).join('')}</section></div>`}
+function rows(){
+const list=active().filter(t=>(filter<0||t.s===filter)&&(device<0||device===t.d)&&[projects[t.p][0],t.title,trace(t),rid(t)].join(' ').toLowerCase().includes(query.toLowerCase().trim()))
+return `<div class="grid records thead"><span>项目 / 任务 · ${list.length}</span><span>状态</span><span>当前阶段</span><span>客户端</span><span>最近上报</span><span class="time">执行耗时</span><span class="time">Token</span></div>${list.sort((a,b)=>a.day-b.day||last(b)-last(a)).map(t=>`<button class="grid records row" onclick="detail(${t.id})">${project(t)}${badge(t.s)}<span>${full[t.k]}</span><span>${machines[t.d]}</span><span class="minor">${date(t)} ${time(last(t))}</span><span class="time">${time(dur(t))}</span><span class="time">${fmt(t.tok)}</span><span class="end">${I('right',15)}</span></button>`).join('')||empty}`}
+function records(){
+return `<div class="tools tabletools"><label class="ctrl search">${I('search')}<input placeholder="搜索任务、项目或 Trace ID" oninput="query=this.value;document.getElementById('results').innerHTML=rows()"></label>${select('filter','pulse',['全部状态',...states],filter)}${select('device','monitor',['全部客户端',...machines],device)}<button class="link" onclick="proj=-1;period=0;go(1)">重置筛选</button></div><div class="box scroll" id="results">${rows()}</div>`}
+function clients(){
+return `<div class="devices">${machines.map((m,d)=>{
+let arr=tasks.filter(t=>t.d===d&&!t.day)
+return `<div class="box device">${machine(d)}<div class="minor">最后心跳　${time(now()-d*4-1)}</div><div class="stats2"><span>今日任务<b>${arr.length}</b></span><span>今日 Token<b>${fmt(arr.reduce((a,t)=>a+t.tok,0))}</b></span></div><button class="link" onclick="proj=-1;period=0;go(1,-1,${d})">查看今日执行记录 ${I('right')}</button></div>`}).join('')}</div>`}
+function render(){
+header();const a=active();app.innerHTML=title()+(tab===0?library()+stats(a)+flow(a.filter(t=>t.s!==2))+bottom(a):tab===1?records():clients())+`<div class="foot">BuildFlow · Codex 执行观测　/　合成数据 · 未连接真实客户端</div>`
+if(tab===1)app.querySelector('input').value=query
+}
+function show(name,html,drawer=false){
+modal.className=drawer?'drawer':'';modal.innerHTML=`<div class="line"><h2 id="dialogtitle">${name}</h2><button class="x" aria-label="关闭" onclick="modal.close()">${I('x',20)}</button></div>${html}`
+modal.setAttribute('aria-labelledby','dialogtitle');modal.showModal();modal.scrollTop=0}
+modal.addEventListener('click',e=>{if(e.target===modal&&e.clientX<modal.getBoundingClientRect().left)modal.close()})
+function info(){show('关于这次演示',`<p>这里展示的是 Codex 客户端上报的模拟执行记录。所有项目、设备、耗时与 Token 数据均为虚构，未连接任何真实服务。</p><p>点击「模拟回放」可以每 5 秒推进执行时间并模拟阶段变化。点击任务可查看各阶段用时和事件。待确认事项需要在 Codex 中处理。</p><p>概览数字按上报日期和项目筛选。迷你曲线仅示意趋势，客户端列表展示所有设备。刷新页面可重置演示。</p>`)}
+function usage(){
+let a=active(),total=a.reduce((s,t)=>s+t.tok,0)
+show('Token 消耗明细',`<p>${period?'近 7 天':'今天'} · ${a.length} 条记录</p><div class="num">${total.toLocaleString()}</div><div class="spacer">${projects.map(([n],p)=>{
+let value=a.filter(t=>t.p===p).reduce((s,t)=>s+t.tok,0)
+return value?`<div class="stage">${tile(p)}<span style="width:110px">${n}</span><div class="rail"><i style="width:${value/total*100}%;background:${colors[projects[p][2]][0]}"></i></div>${value.toLocaleString()}</div>`:''}).join('')}</div><p class="minor">每条 Trace 仅计算一次输入与输出 Token 的合计。</p>`)}
+function detail(id){
+const t=tasks[id],weights=[1,4,3,3,2,9,5,2,1],end=last(t),start=end-dur(t),total=weights.slice(0,t.k+1).reduce((a,b)=>a+b),events=[[end,t.msg]]
+let pos=0
+let stages=full.map((n,i)=>{
+const current=i===t.k,ready=i<=t.k,s=current?t.s:ready?2:5,offset=pos
+if(ready)pos+=weights[i]
+let begin=Math.round(offset*dur(t)/total),len=Math.round(pos*dur(t)/total)-begin
+if(ready)events.push([start+begin,'进入'+n])
+return `<button class="stage inspect" onclick="stageView(${id},${i})"><span class="node ${s===5?'wait':''}" ${paint(s)}>${ready?I(['dots','pause','check','alert'][s],13,3):''}</span><em>${n}</em><div class="rail">${ready?`<i style="background:${colors[s][0]};left:${offset/total*100}%;width:${weights[i]/total*100}%"></i>`:''}</div><span class="minor">${ready?time(len).slice(3):'—'}</span>${I('right',14)}</button>`}).join('')
+show('执行详情',`<div class="detail"><div class="line">${project(t)}${badge(t.s)}</div><div class="facts">${[['Trace ID',trace(t)],['上报客户端',machines[t.d]],['执行耗时',time(dur(t))],['Token 消耗',t.tok.toLocaleString()],['开始时间',date(t)+' '+time(start)],['最后上报',date(t)+' '+time(end)]].map(([n,v])=>`<div><small>${n}</small>${v}</div>`).join('')}</div></div>
+<div class="hint" ${paint(t.s)}><b>${full[t.k]}</b> · ${t.msg}${t.s===3?'<br>预期播放位置为 0 秒，实测为 18 秒。请在 Codex 检查切歌逻辑。':''}</div>
+<div class="line"><h3>阶段耗时</h3><small>点击阶段查看详情 · 分 : 秒</small></div>${stages}
+<h3 class="spacer" style="margin-bottom:12px">Trace 事件</h3>${events.sort((a,b)=>b[0]-a[0]).map(([at,msg])=>`<div class="log"><time class="mono">${time(at)}</time>${msg}</div>`).join('')}<div class="foot">模拟快照 · 只读</div>`,true)}
+setInterval(()=>{
+if(!playing||modal.open||tab!==0)return
+seconds+=5
+for(const t of tasks.filter(t=>t.s===0)){
+t.tok+=160
+if(seconds===[30,15,0,45][t.id]){
+ t.k++;t.msg=['正在验证书籍详情页','等待你在 Codex 中确认发布','','正在实现连续打卡统计'][t.id]
+ t.at=now()-seconds;if(t.id===1){t.s=1;t.at+=seconds;t.dur+=seconds}
+}
+}
+if(seconds>=60)playing=false
+render()
+},5000)
+render()
+
+</script></body></html>

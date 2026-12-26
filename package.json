@@ -1,0 +1,16 @@
+{
+  "name": "buildflow",
+  "version": "1.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test": "node --test test/*.test.mjs && python3 -B -m unittest discover -s test && python3 -B docs/sql/check.py",
+    "build": "node scripts/build.mjs",
+    "start": "node server/local.mjs",
+    "db:generate": "drizzle-kit generate",
+    "test:browser": "node test/browser.mjs"
+  },
+  "devDependencies": {
+    "wrangler":"4.92.0","drizzle-kit":"0.31.10","drizzle-orm":"0.45.2","playwright-core":"1.65.2","esbuild":"0.27.3"
+  }
+}
