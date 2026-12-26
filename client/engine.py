@@ -679,6 +679,9 @@ class Engine:
     def _view(self):
         d = self.data
         view = {k: d[k] for k in ('run', 'project', 'product', 'mode', 'category', 'previous', 'knowledge', 'questions')}
+        view['delivery'] = self.client.delivery(d['run'])
+        if view['delivery']['site'] in ('unconfigured','unbound'):
+            view['delivery']['warning']='站点未配置或未绑定本次执行。事件仅保存在本机。请核对项目设备授权。'
         view['review_required'] = d.get('review_required', False)
         view['knowledge_index']=d.get('knowledge_index',dict(status='disabled'))
         view['openspec'] = d.get('openspec', dict(status='disabled'))
@@ -781,7 +784,7 @@ def main(argv):
     start.add_argument('--previous')
     start.add_argument('--product', choices=PRODUCTS, default='c')
     for name in ('status', 'resume', 'sync', 'ask', 'answer', 'submit', 'review', 'approve', 'reject', 'revise', 'add', 'check',
-                 'fail', 'retry', 'repair', 'pause', 'authorize', 'skip', 'usage', 'assess', 'meter'):
+                 'fail', 'retry', 'repair', 'pause', 'authorize', 'skip', 'usage', 'assess', 'meter', 'bind-site', 'flush-site'):
         cmd = subs.add_parser(name)
         cmd.add_argument('run')
         if name == 'review':
@@ -822,6 +825,13 @@ def main(argv):
         args['usage'] = raw['usage']
     client = flow.runtime(root, project=args.pop('project'))
     try:
+        if action in ('bind-site','flush-site'):
+            run=args['run']
+            if action=='bind-site':client.bind_site(run)
+            client.flush(run)
+            status=client.delivery(run)
+            print(json.dumps(status))
+            return 0 if status['site']=='delivered' else 1
         if action=='meter':
             from operations import meter
             print(json.dumps({'tokens':meter(client,args['run'],args['turn'],sys.stdin)}))

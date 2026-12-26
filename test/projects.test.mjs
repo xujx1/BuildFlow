@@ -1,7 +1,7 @@
 import {test} from 'node:test'
 import {strict as assert} from 'node:assert'
 import {database} from '../server/sqlite.mjs'
-import {digest} from '../server/api.mjs'
+import {api,digest} from '../server/api.mjs'
 import worker from '../server/worker.mjs'
 test('workspace and knowledge isolation, matching approved archive and authenticated reads',async()=>{
  const keys={},db=database(':memory:'),env={DB:db,BF_OWNER:'owner',BF_DOCS:'[]'}
@@ -58,4 +58,20 @@ test('a partial reviewer score cannot be presented as unanimous approval',async(
  assert.equal((await review(70,true)).status,400)
  assert.equal((await review(100,true)).status,201)
  db.close()
+})
+
+test('individual device grants coexist with the protected legacy registry',async t=>{
+ const DB=database(':memory:');t.after(()=>DB.close())
+ const one='a'.repeat(40),two='b'.repeat(40)
+ const grant=project=>({owner:'primary',project,device:'desktop',skill:'buildflow'})
+ const env={DB,BF_DEVICES:JSON.stringify({[await digest(one)]:grant('A')}),
+  ['BF_DEVICE_'+await digest(two)]:JSON.stringify(grant('B'))}
+ const projects=async owner=>(await (await api(new Request('https://example.invalid/v1/projects'),env,owner)).json()).projects
+ assert.deepEqual(await projects('primary'),['A','B'])
+ assert.deepEqual(await projects('other'),[])
+ for(const [key,project,expected] of [[one,'A',201],[two,'B',201],[two,'A',400],[one,'B',400]]){
+  const body={skill:'buildflow',run:'same',seq:1,occurred:10000,payload:{kind:'stage',project,stage:0,attempt:1,state:'running',mode:'standard'}}
+  const response=await api(new Request('https://example.invalid/v1/events',{method:'POST',headers:{'x-buildflow-key':key,'content-type':'application/json'},body:JSON.stringify(body)}),env)
+  assert.equal(response.status,expected)
+ }
 })

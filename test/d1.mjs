@@ -7,7 +7,7 @@ const key=randomBytes(32).toString('hex')
 const devices=[['BuildFlow','desktop'],['BuildFlow','mobile'],['BuildFlow2','desktop']].map(([project,device])=>({project,device,key:randomBytes(32).toString('hex')}))
 const more={}
 for(const {key:token,project,device} of devices)more[await digest(token)]={owner:'primary',device,project,skill:'buildflow'}
-const mf=new Miniflare({modules:true,scriptPath:'dist/server/index.js',d1Databases:['DB'],compatibilityDate:'2025-09-01',bindings:{BF_OWNER:'primary@example.invalid',BF_DEVICES:JSON.stringify({...more,[await digest(key)]:{owner:'primary',device:'test',project:'BuildFlow',skill:'buildflow'}})}})
+const mf=new Miniflare({modules:true,scriptPath:'dist/server/index.js',d1Databases:['DB'],compatibilityDate:'2025-09-01',bindings:{BF_OWNER:'primary@example.invalid',...Object.fromEntries(Object.entries(more).map(([hash,grant])=>['BF_DEVICE_'+hash,JSON.stringify(grant)])),BF_DEVICES:JSON.stringify({[await digest(key)]:{owner:'primary',device:'test',project:'BuildFlow',skill:'buildflow'}})}})
 try{
 const db=await mf.getD1Database('DB')
 for(const file of readdirSync('drizzle').filter(f=>f.endsWith('.sql')).sort()){

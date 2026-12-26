@@ -24,7 +24,7 @@
 ```sh
 FEED="$HOME/.buildflow-releases"
 PROJECT="$HOME/Projects/ExampleSite"
-python3 -B client/installer.py pack --feed "$FEED" --version 1.4.0
+python3 -B client/installer.py pack --feed "$FEED" --version 1.4.1
 python3 -B client/installer.py install --feed "$FEED" --root "$PROJECT"
 python3 -B client/installer.py status --root "$PROJECT"
 ```
@@ -58,3 +58,16 @@ rollback 需要曾成功切换到新版本。回退到前一可用版本后暂�
 ## 本机回归
 
 在源码根目录运行 `python3 -B -m unittest discover -s test -p 'test_install*.py'`。使用临时项目和合成目标，覆盖冷启动、读取技能、加载离线依赖、版本切换、回退暂停、离线启动、同名冲突、路径校验和损坏检测。不会访问已安装的工作区或读取真实凭据。
+
+## 离线任务首次接入站点
+
+仅安装客户端时不会自动取得项目授权。每个项目和设备需要独立生成的设备密钥，在个人钥匙串中保存。服务端支持原有 BF_DEVICES 配置，也可以单独增加一条名称为 BF_DEVICE_ 加密钥 SHA-256 小写十六进制摘要的秘密环境变量，值为包含 device、owner、project 和 skill 的单个授权对象。不同项目不能复用设备密钥。原有配置优先。部署时保留原站点的私有访问范围。
+
+在原技能会话运行 status RUN，查看 delivery.site 和 delivery.pending。unconfigured 表示没有配置设备，unbound 表示该执行没有匹配当前地址和设备。首次补报前核对运行编号、项目和目标站点。使用下列命令时将示例代号替换为当前项目与真实执行编号。
+
+```sh
+./.buildflow/run --project ExampleSite bind-site RUN
+./.buildflow/run --project ExampleSite flush-site RUN
+```
+
+bind-site 仅允许原项目和原会话为从未绑定过站点、从未发送的执行指定首次目的地并补报。它不改变历史事件，不重新打开已完成任务，不启用 Langfuse。若网络中断，仅用 flush-site 重试。站点确认每条事件后才减少待发数。只有站点返回 delivered 且待发数为零，才能认定已确认送达。浏览器应在项目选择器切换到对应项目。

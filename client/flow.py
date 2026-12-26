@@ -37,6 +37,31 @@ class Flow:
             if self.route is not None:
                 self.db.execute('INSERT INTO routes VALUES(?,?,?)',(run,*self.route))
         return run
+    def delivery(self,run):
+        self.session(run,flush=True)
+        pending=self.db.execute('SELECT count(*) FROM queue WHERE run=? AND delivered=0',(run,)).fetchone()[0]
+        if not self.sender:state='unconfigured'
+        elif not self.permitted(run,0):state='unbound'
+        else:state='pending' if pending else 'delivered'
+        return dict(site=state,pending=pending,metricsConfigured=bool(self.metrics and self.permitted(run,1)))
+    def bind_site(self,run):
+        # Explicit first assignment only. Never reset sent flags, redirect or enable metrics.
+        if not self.sender or not self.route or not self.route[0]:
+            raise ValueError('Missing site registration')
+        with self.db:
+            self.db.execute('BEGIN IMMEDIATE')
+            self.session(run,flush=True)
+            found=False
+            for raw,sent in self.db.execute('SELECT event,delivered FROM queue WHERE run=?',(run,)):
+                event=json.loads(raw)
+                p=event['payload']
+                if (sent or event.get('skill')!='buildflow' or event.get('run')!=run or p.get('project')!=self.project
+                        or p.get('sessionId',self.session_id)!=self.session_id):
+                    raise ValueError('Already sent or inconsistent queue')
+                found=True
+            if not found or self.db.execute('UPDATE routes SET site=? WHERE run=? AND site IS NULL',
+                                            (self.route[0],run)).rowcount!=1:
+                raise ValueError('Expected one offline execution without a site')
     def authorize_legacy(self,run):
         self.session(run,flush=True)
         if not self.route or not any(self.route):raise ValueError('Destination missing')

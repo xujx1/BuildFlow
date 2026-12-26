@@ -65,10 +65,25 @@ function valid(e,project){
   (p.revision===undefined||typeof p.revision==='string'&&/^[a-f0-9]{7,40}$/.test(p.revision))&&
   (p.reasonCode===undefined||['approval','requirements','prototype','test','build','timeout','deployment','interrupted','review','dependency','rejected','revision'].includes(p.reasonCode))
 }
+// Independent grants allow one project to be added or revoked without reading
+// or replacing the existing (secret) BF_DEVICES map.
+function deviceGrants(env){
+ const grants=JSON.parse(env.BF_DEVICES||'{}')
+ for(const key of Object.keys(env)){
+  if(!/^BF_DEVICE_[0-9a-f]{64}$/.test(key))continue
+  const hash=key.slice('BF_DEVICE_'.length)
+  if(Object.hasOwn(grants,hash))continue
+  try{
+   const d=JSON.parse(env[key])
+   if(id(d?.project)&&id(d.device)&&typeof d.owner==='string'&&d.owner&&d.skill==='buildflow')grants[hash]=d
+  }catch{} // Malformed grants authorize nobody.
+ }
+ return grants
+}
 async function write(req,env){
  const key=req.headers.get('x-buildflow-key')
  if(!key||key.length<32||key.length>150)return error(401)
- const auth=JSON.parse(env.BF_DEVICES||'{}')[await digest(key)]
+ const auth=deviceGrants(env)[await digest(key)]
  if(!auth||!id(auth.device)||!auth.owner||auth.skill!=='buildflow')return error(401)
  if(!req.headers.get('content-type')?.startsWith('application/json'))return error(415)
  if(+req.headers.get('content-length')>4096)return error(413)
@@ -150,7 +165,7 @@ async function present({origin,receipt,sessionCount,...r},base,clock){
 async function read(url,env,owner){
  const db=env.DB
  const params=url.searchParams
- const names=new Set(Object.values(JSON.parse(env.BF_DEVICES||'{}')).filter(d=>d.owner===owner&&d.skill==='buildflow').map(d=>d.project))
+ const names=new Set(Object.values(deviceGrants(env)).filter(d=>d.owner===owner&&d.skill==='buildflow').map(d=>d.project))
  const seen=await db.prepare("SELECT DISTINCT json_extract(payload,'$.project') project FROM events WHERE owner=?").bind(owner).all()
  for(const d of seen.results)if(id(d.project))names.add(d.project)
  if(url.pathname==='/v1/projects')return send({projects:[...names].sort()})

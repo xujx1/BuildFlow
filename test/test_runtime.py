@@ -100,3 +100,27 @@ class RuntimeTest(unittest.TestCase):
             old.sender=old.metrics=self.sent.append
             self.assertEqual(old.flush(run),0)
             self.assertEqual(len(self.sent),2)
+
+    def test_explicit_bind_of_offline_stage_queue_is_scoped_and_never_redirects(self):
+        with patch.dict(os.environ,{},clear=True):
+            offline=flow.runtime(self.root,'task','Pilot')
+            run=offline.start('buildflow')
+            offline.stage(run,0,'running')
+            offline.stage(run,8,'completed')
+            with self.assertRaises(ValueError):offline.bind_site(run)
+            cfg=dict(url='https://example.chatgpt.site',device_key='a'*32)
+            with patch.object(vault,'config',return_value=cfg):
+                self.assertRaises(ValueError,flow.runtime(self.root,'other','Pilot').bind_site,run)
+                self.assertRaises(ValueError,flow.runtime(self.root,'task','Other').bind_site,run)
+                active=flow.runtime(self.root,'task','Pilot')
+                active.sender=self.sent.append
+                self.assertEqual(active.flush(run),2)
+                self.assertEqual(active.delivery(run)['site'],'unbound')
+                active.bind_site(run)
+                self.assertEqual(active.flush(run),0)
+                self.assertEqual(active.delivery(run)['site'],'delivered')
+                self.assertEqual(len(self.sent),2)
+                self.assertRaises(ValueError,active.stage,run,8,'completed')
+                self.assertRaises(ValueError,active.bind_site,run)
+            with patch.object(vault,'config',return_value=dict(cfg,device_key='b'*32)):
+                self.assertRaises(ValueError,flow.runtime(self.root,'task','Pilot').bind_site,run)
