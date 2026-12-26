@@ -17,8 +17,7 @@ const paths=[
 ]
 const glyph={
  plus:'M5 12h14M12 5v14',minus:'M5 12h14',fit:'M4 9V4h5m6 0h5v5M4 15v5h5m6 0h5v-5',reset:'M3 10a9 9 0 1 1 2 8M3 4v6h6',
- graph:'M2 9h6v6H2zM16 3h6v6h-6zM16 15h6v6h-6zM8 12h4M16 6h-4v12h4',
- list:'M9 6h12M9 12h12M9 18h12M3 6h1M3 12h1M3 18h1',doc:paths[1],ok:'m5 12 5 5 9-10',expand:'M4 10V4h6M14 4h6v6M4 14v6h6m4 0h6v-6',shrink:'M10 4v6H4m10-6v6h6M4 14h6v6m4 0v-6h6'
+ doc:paths[1],ok:'m5 12 5 5 9-10',expand:'M4 10V4h6M14 4h6v6M4 14v6h6m4 0h6v-6',shrink:'M10 4v6H4m10-6v6h6M4 14h6v6m4 0v-6h6'
 }
 function Icon({symbol,size=17}){
  return <svg aria-hidden="true" width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.85" strokeLinejoin="round" strokeLinecap="round"><path d={glyph[symbol]||paths[symbol]}/></svg>
@@ -26,12 +25,14 @@ function Icon({symbol,size=17}){
 const stateNames={done:'已完成',completed:'已完成',failed:'异常',waiting:'待确认',running:'执行中',skipped:'已跳过',unknown:'未采集',idle:'未开始',evidence:'有历史资料'}
 const done=s=>s==='done'||s==='completed'
 function Stage({data,sourcePosition,targetPosition}){
- const {stage,name,status,docs,short}=data
- return <div className={'bf-card bf-'+status}>
+ const {stage,name,status,docs,short,label,version,attempt,elapsed,clockStart,review,score}=data
+ return <div className={'bf-card bf-'+status+(attempt?' bf-measured':'')}>
   {stage>0&&<Handle position={targetPosition} type="target"/>}
   <div className="bf-card-title"><span className="bf-icon"><Icon symbol={stage} size={19}/></span><strong>{short||name}</strong><span className="bf-num">{String(stage+1).padStart(2,'0')}</span></div>
-  <div className="bf-meta"><span className="bf-status">{done(status)?<Icon symbol="ok" size={14}/>:<i/>}{stateNames[status]}</span>
-  {docs>0&&<span className="bf-doc" title={docs+' 份关联资料'}><Icon symbol="doc" size={14}/>{docs}</span>}</div>
+  <div className="bf-meta"><span className="bf-status">{done(status)?<Icon symbol="ok" size={14}/>:<i/>}{label||stateNames[status]}</span>
+  {docs>0&&<span className="bf-doc" title={docs+(data.demo?' 份演示产物':' 份本轮已核验产物')}><Icon symbol="doc" size={14}/>{docs}</span>}</div>
+  {attempt!=null&&<div className="bf-stage-data"><span>第 {attempt} 轮</span><span data-start-ms={clockStart}>{elapsed}</span></div>}
+  {(version||review)&&<div className="bf-stage-data"><span>{version}</span><span title={score==null?undefined:'独立评审 '+score+' / 100'}>{review}</span></div>}
   {stage<8&&<Handle position={sourcePosition} type="source"/>}
  </div>
 }
@@ -40,15 +41,16 @@ const {Left,Right,Bottom,Top}=Position
 const preferred={padding:{top:'24px',bottom:'62px',left:'4%',right:'4%'},maxZoom:1.2,minZoom:0.35}
 function layout(data,dense,mobile,places){
  const cols=dense?3:5
- const w=mobile?134:204,h=mobile?98:102
- const x=w+(mobile?26:52),y=h+(mobile?40:65)
+ const detailed=data.some(d=>d.attempt!=null)
+ const w=mobile?134:204,h=detailed?130:mobile?98:102
+ const x=w+(mobile?detailed?20:26:52),y=h+(mobile?detailed?26:40:65)
  const nodes=data.map((d,i)=>{
   const row=Math.floor(i/cols), col=i%cols,rev=row%2
   const px=(rev?cols-1-col:col)*x
   return {id:String(i),type:'stage',position:places[i]||{x:px,y:row*y},
    data:{...d,stage:i,short:mobile?d.compact:null},width:w,height:h,
    targetPosition:col===0?Top:rev?Right:Left,sourcePosition:col===cols-1?Bottom:rev?Left:Right,
-   ariaLabel:[d.name,stateNames[d.status],d.docs?d.docs+' 份资料':''].filter(Boolean).join(' · ')}
+   ariaLabel:[d.name,d.label||stateNames[d.status],d.version,d.review,d.docs?d.docs+(d.demo?' 份演示产物':' 份本轮已核验产物'):''].filter(Boolean).join(' · ')}
  })
  const edges=data.slice(1).map((d,i)=>{
   const connected=done(data[i].status)&&!['unknown','idle','skipped','evidence'].includes(d.status)
@@ -110,36 +112,9 @@ function Canvas({item,wide,toggle}){
  </ReactFlow>}
  </div>
 }
-function Board({items,table}){
- const [mode,setMode]=useState('flow')
- const [chosen,choose]=useState('')
- const [opened,setOpened]=useState(false)
- const select=key=>{choose(key);setOpened(true)}
- const [compact,setCompact]=useState(()=>matchMedia('(max-width:760px)').matches)
- useEffect(()=>{
-  const mq=matchMedia('(max-width:760px)')
-  const resize=()=>setCompact(mq.matches)
-  mq.addEventListener('change',resize)
-  return ()=>mq.removeEventListener('change',resize)
- },[])
+function Board({item}){
  const [wide,setWide]=useState(false)
- const item=items.find(d=>d.key===chosen)||items[0]
- const showDetail=mode==='flow'&&(!compact||opened)
- const focus=item.stages[item.index]||{}
- const picker=mode==='flow'&&!wide&&(!compact||!showDetail)
- const selectRow=(t)=>{select(t.key);setMode('flow')}
- useEffect(()=>{
-  const onOpen=e=>{
-   const t=items.find(t=>t.key===e.detail)
-   if(t)selectRow(t)
-  }
-  window.addEventListener('buildflow:select',onOpen)
-  return ()=>window.removeEventListener('buildflow:select',onOpen)
- },[items])
- useEffect(()=>{
-  table.hidden=mode!=='list'
-  return ()=>table.hidden=false
- },[table,mode])
+ const focus=item.stages[item.index]
  useEffect(()=>{
   if(!wide)return
   const close=e=>{if(e.key==='Escape'&&!document.querySelector('dialog[open]'))setWide(false)}
@@ -147,40 +122,29 @@ function Board({items,table}){
   document.body.classList.add('bf-expanded')
   return ()=>{document.body.classList.remove('bf-expanded');window.removeEventListener('keydown',close)}
  },[wide])
- return <div className={'bf-workspace'+(wide?' is-wide':'')+(mode==='list'?' tabular':'')}>
- {picker&&<aside className="box bf-picker">
-  <div className="bf-heading"><h2>执行列表 <span className="count">{items.length}</span></h2>
-   <button className="bf-listbtn" aria-label="列表" onClick={()=>setMode('list')} title="横向对比"><Icon symbol="list" size={16}/>对比</button>
-  </div>
-  <div className="bf-options">{items.map(t=><button key={t.key} className={'bf-entry bf-'+t.status} aria-current={!compact&&t===item?'true':undefined} onClick={()=>selectRow(t)}>
-    <span className="bf-row"><b>{t.name}</b><span className={'bf-tag bf-'+t.status}>{stateNames[t.status]}</span></span>
-    <span className="bf-summary">{t.trace}</span>
-    <span className="bf-strip">{t.stages.map((s,i)=><i key={i} className={'bf-'+s.status} title={s.name+' · '+stateNames[s.status]}/>)}</span>
-    <span className="bf-row bf-small"><span>{t.stages[t.index]?.name}</span><time>{t.time}</time></span>
-  </button>)}</div>
- </aside>}
- {mode==='list'&&<div className="box bf-heading"><h2>执行对比 <span className="count">{items.length}</span></h2>
-  <button className="bf-listbtn" onClick={()=>{setMode('flow');setOpened(false)}}><Icon symbol="graph"/>节点图</button></div>}
- {showDetail&&<section className={'box bf-wrap'+(wide?' bf-wide':'')}>
+ return <section className={'box bf-wrap'+(wide?' bf-wide':'')}>
  <div className="bf-detailhead">
   <div className="bf-row">
-   <div className="bf-name">{compact&&!wide&&<button className="bf-back" onClick={()=>setOpened(false)} aria-label="返回执行列表">‹</button>}
-   <h2>{item.name}</h2><span className={'bf-tag bf-'+item.status}>{stateNames[item.status]}</span></div>
-   <button className="link" onClick={item.detail}>执行详情 ›</button>
+   <div className="bf-name"><h2>{item.name}</h2><span className={'bf-tag bf-'+item.status}>{item.label||stateNames[item.status]}</span></div>
+   {!item.inline&&<button className="link" onClick={item.detail}>执行详情 <span aria-hidden="true">›</span></button>}
   </div>
   <p className="bf-summary">{item.trace}</p>
-  <div className="bf-context"><span>当前阶段 <b>{focus.name||'—'}</b></span><span>耗时 <b>{item.elapsed}</b></span><span>Token <b>{item.tokens}</b></span></div>
+  <div className="bf-context">
+   <span>当前阶段 <b>{focus?.name||'—'}</b></span>
+   <span>耗时 <b data-start-ms={item.clockStart}>{item.elapsed}</b></span>
+   <span>需求 Token <b>{item.tokens}</b></span>
+  </div>
  </div>
- <ReactFlowProvider key={item.key}><Canvas item={item} wide={wide} toggle={()=>setWide(!wide)}/></ReactFlowProvider>
- <div className="bf-help"><span><Icon symbol="doc" size={15}/>点击节点查看轮次和资料</span><span>{item.time}</span></div>
- </section>}
- </div>
+ <ReactFlowProvider><Canvas item={item} wide={wide} toggle={()=>setWide(!wide)}/></ReactFlowProvider>
+ <div className="bf-help"><span><Icon symbol="doc" size={15}/>点击节点查看轮次和资料</span><span>最近上报 {item.time}</span></div>
+ </section>
 }
 const host=document.createElement('div')
 const root=createRoot(host)
 window.buildFlowGraph=(table,items)=>{
- if(!table||!items.length){root.render(null);host.remove();return}
+ const item=items?.[0]
+ if(!table||!item){root.render(null);host.remove();return}
+ table.hidden=true
  table.before(host)
- table.classList.add('bf-table')
- root.render(<Board items={items} table={table}/>)
+ root.render(<Board key={item.key} item={item}/>)
 }

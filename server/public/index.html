@@ -20,6 +20,31 @@ dialog{border:none;color:inherit;border-radius:16px;padding:25px;width:min(92%,4
 @media(max-width:420px){.grid:not(.records){grid-template-columns:minmax(0,1fr) auto auto 12px}.project small{overflow:hidden;white-space:nowrap;text-overflow:ellipsis}.metric .num{font-size:22px}.spark{width:31%}.step label{font-size:11px}}
 .library{padding:18px 22px;margin:18px 0}.localsteps,.phasebar,.rounds{display:flex;gap:6px;flex-wrap:wrap}.localsteps{margin-top:14px}.localsteps button,.phasebar button,.rounds button{background:var(--soft);border:1px solid var(--line);padding:8px;border-radius:8px;font-size:13px;color:var(--mut);flex:auto}.localsteps .hasdoc,.phasebar .chosen,.rounds .chosen{background:#e8f8f4;color:#007f69;border-color:#8fd8c9}.phasebar{margin:18px 0 24px}.phasebar button{padding:7px 5px}.localsteps button:hover,.phasebar button:hover,.rounds button:hover{border-color:var(--green)}.interactive,.step,summary{cursor:pointer}.step label{pointer-events:none}.step:hover .node,.step:focus-visible .node{outline:3px solid #b8dcfa;outline-offset:2px}.openTrace{justify-content:start;text-align:left;min-width:0}.inspect{width:100%;text-align:left;border-radius:6px}.inspect:hover{background:#effaf7}.inspect>svg{color:#8d9bab}.artifact,.artifactDemo{margin-top:12px;display:flex;align-items:center;gap:12px;border-radius:10px;border:1px solid var(--line);padding:16px;color:inherit;text-decoration:none}.artifactDemo{display:block}.artifact:hover{border-color:var(--green)}.artifact small{display:block}.artifact .link{margin-left:auto;display:flex;align-items:center;white-space:nowrap}.artifactDemo summary span{float:right}
 @media(max-width:670px){.library{padding:13px}.localsteps,.phasebar{display:grid;grid-template-columns:repeat(3,1fr)}.localsteps button{padding:8px 3px;gap:4px}.artifact{padding:10px;gap:7px}.inspect{gap:6px}.openTrace .project{max-width:100%}}
+#demoRunTable .project small{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#demoRunTable .step{width:100%}
+.demo-crumb{margin-bottom:14px}
+.demo-crumb .link{gap:4px}
+.demo-crumb .link svg{transform:rotate(180deg)}
+.demo-title{margin-bottom:18px;flex-wrap:wrap;gap:12px}
+.demo-title .tools{min-width:0}
+.demo-title select{max-width:min(60vw,280px);text-overflow:ellipsis}
+@media(max-width:670px){
+ .demo-title{margin-bottom:12px}
+ .demo-title .tools{width:100%;justify-content:space-between}
+ .demo-title select{max-width:calc(92vw - 176px)}
+ #demoRunTable .row .time:before{content:'耗时';display:block;font-size:11px;color:var(--mut)}
+}
+.fuzzy{position:relative;width:clamp(145px,15vw,215px);min-width:0}
+.fuzzy .fuzzy-field{width:100%;min-width:0;gap:7px;padding:0 10px;color:#65768f;background:white;flex-direction:row}
+.fuzzy-field:focus-within{border-color:#008b78;box-shadow:0 0 0 3px #008b781c}
+.fuzzy input{border:0;outline:none;flex:1;min-width:0;width:0;color:#172339;font:inherit;background:none;height:100%}
+.fuzzy input::placeholder{color:#516078}
+.fuzzy button{font-size:18px;padding:0 2px;color:#65768f}
+.fuzzy-list{position:absolute;top:calc(100% + 6px);left:0;width:max(100%,230px);max-width:85vw;max-height:260px;overflow:auto;z-index:35;padding:6px;background:white;border:1px solid #dce3ed;border-radius:10px;box-shadow:0 10px 30px #0c213c1c;line-height:1.6;font-size:14px;color:#5f6f87}
+.fuzzy-list [role=option]{padding:9px 10px;border-radius:6px;cursor:pointer;color:#172339;overflow-wrap:anywhere}
+.fuzzy-list [role=option]:hover,.fuzzy-list [aria-selected=true]{background:#e8f8f4;color:#006d5e}
+.fuzzy-list small{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:11px}
+@media(max-width:670px){.tabletools .fuzzy{flex:0 0 calc(50% - 5px)}.fuzzy:nth-of-type(2) .fuzzy-list{left:auto;right:0}.fuzzy input{font-size:16px}}
 </style></head>
 <body><header><div class="wrap line" id="bar"></div></header><main class="wrap" id="app"></main><dialog id="modal"></dialog>
 <script>
@@ -51,6 +76,113 @@ const I=(n,w=17,sw=1.8)=>`<svg width="${w}" height="${w}" aria-hidden="true" vie
 const colors=[['#3174e7','#eaf2ff'],['#c77a0c','#fff4dd'],['#05977e','#e4f7f1'],['#df525b','#ffebed'],['#805ad8','#f1ebff'],['#79879b','#f1f4f8']]
 const paint=i=>`style="--color:${colors[i][0]};--tint:${colors[i][1]}"`
 const states=['执行中','待确认','已完成','异常'],steps=['初始化','需求','原型','设计','测试设计','编码','验证','发布','归档'],full=['项目初始化','需求澄清','产品原型','技术方案','测试设计','编码实现','集成验证','站点发布','知识归档']
+// Bounded local search over the selected project's visible labels and identifiers.
+function normalizeTerm(value){
+ return String(value||'').normalize('NFKC').toLowerCase().replace(/[\s._·/~-]+/gu,'')
+}
+function rankTerm(q,text){
+ const target=normalizeTerm(text)
+ if(!q||q===target)return 0
+ const position=target.indexOf(q)
+ if(position>=0)return position===0?1:2+position/1000
+ let cursor=0
+ for(const ch of q){
+  const next=target.indexOf(ch,cursor)
+  if(next<0){cursor=-1;break}
+  cursor=next+1
+ }
+ if(cursor>=0)return 3+(cursor-q.length)/100
+ // A single typo is useful for longer device names; keep short IDs selective.
+ if(q.length>=4&&Math.abs(q.length-target.length)<=1){
+  let i=0
+  while(i<q.length&&q[i]===target[i])i++
+  if(q.slice(i+Number(q.length>=target.length))===target.slice(i+Number(target.length>=q.length)))return 6
+ }
+ return Infinity
+}
+function groupOptions(rows){
+ const groups=new Map()
+ for(const [id,label,...aliases] of rows){
+  if(!groups.has(id))groups.set(id,{id,label,terms:new Set([label,id])})
+  const item=groups.get(id)
+  for(const text of [label,...aliases])if(text)item.terms.add(text)
+ }
+ return Array.from(groups.values())
+}
+function matches(items,query){
+ const q=normalizeTerm(query)
+ return items.map(item=>{
+  let score=Infinity
+  for(const term of item.terms)score=Math.min(score,rankTerm(q,term))
+  return {item,score}
+ }).filter(row=>Number.isFinite(row.score)).sort((a,b)=>a.score-b.score).map(row=>row.item)
+}
+function filterBox(name,title,items,state,onchange){
+ const host=document.getElementById(name+'Box'),key=name+'Key',listId=name+'Matches'
+ host.innerHTML='<div class="ctrl fuzzy-field">'+I('search',15)+'<input type="text" maxlength="100" role="combobox" autocomplete="off" spellcheck="false" aria-haspopup="listbox" aria-expanded="false" aria-autocomplete="list" aria-controls="'+listId+'" aria-label="搜索'+title+'" placeholder="搜索'+title+'"><button type="button" aria-label="清空'+title+'搜索">×</button></div><div hidden class="fuzzy-list" role="listbox" aria-label="'+title+'候选" id="'+listId+'"></div>'
+ const input=host.querySelector('input'),clear=host.querySelector('button'),list=host.querySelector('[role=listbox]')
+ input.value=state[name]||''
+ clear.hidden=!input.value
+ let selected=-1,options=[]
+ const close=()=>{list.hidden=true;input.setAttribute('aria-expanded','false');input.removeAttribute('aria-activedescendant');selected=-1}
+ const choose=item=>{
+  state[key]=item.id;input.value=state[name]=item.label
+  clear.hidden=false;close();onchange();input.blur()
+ }
+ function open(){
+  options=matches(items,state[key]?'':input.value)
+  selected=-1
+  list.replaceChildren()
+  input.removeAttribute('aria-activedescendant')
+  options.forEach((item,n)=>{
+   const row=document.createElement('div')
+   row.setAttribute('role','option');row.id=listId+n
+   row.setAttribute('aria-selected',String(state[key]===item.id))
+   row.textContent=item.label
+   if(item.id!==item.label){
+    const note=document.createElement('small')
+    note.textContent=item.id;row.append(note)
+   }
+   row.addEventListener('mousedown',e=>e.preventDefault())
+   row.onclick=()=>choose(item)
+   list.append(row)
+  })
+  if(!options.length)list.textContent='没有匹配的'+title
+  list.hidden=false;list.scrollTop=0;input.setAttribute('aria-expanded','true')
+ }
+ input.onfocus=()=>{open();if(state[key])input.select()}
+ input.onclick=()=>{if(list.hidden)open()}
+ input.onblur=()=>setTimeout(()=>{if(!host.contains(document.activeElement))close()},120)
+ function update(){
+  state[name]=input.value;state[key]='';clear.hidden=!input.value;onchange();open()
+ }
+ input.oninput=e=>{if(!e.isComposing)update()}
+ input.oncompositionend=update
+ clear.onmousedown=e=>e.preventDefault()
+ clear.onclick=()=>{input.value='';update();input.focus()}
+ input.onkeydown=e=>{
+  if(e.isComposing||e.keyCode===229)return
+  if(e.key==='Escape'){e.preventDefault();close();return}
+  if(e.key==='Tab'){close();return}
+  if(e.key==='Enter'&&!list.hidden){
+   e.preventDefault()
+   if(options.length)choose(options[Math.max(0,selected)])
+   return
+  }
+  if(!['ArrowDown','ArrowUp'].includes(e.key))return
+  e.preventDefault()
+  if(list.hidden)open()
+  if(!options.length)return
+  selected=selected<0?(e.key==='ArrowDown'?0:options.length-1):(selected+(e.key==='ArrowDown'?1:-1)+options.length)%options.length
+  for(const [i,row] of Array.from(list.children).entries())row.setAttribute('aria-selected',String(i===selected))
+  const active=list.children[selected]
+  input.setAttribute('aria-activedescendant',active.id)
+  active.scrollIntoView({block:'nearest'})
+ }
+}
+function matchKeys(items,name,state){
+ return state[name+'Key']?new Set([state[name+'Key']]):new Set(matches(items,state[name]).map(x=>x.id))
+}
 const projects=[['拾页书架','book',0],['Orbit 数据看板','pie',4],['漫游计划','plane',1],['青芽习惯','leaf',2],['声屿播放器','music',3]]
 const machines=['MacBook Pro','Mac mini','Studio PC']
 const pad=n=>String(n).padStart(2,'0'),time=n=>[n/3600,n/60%60,n%60].map(x=>pad(Math.floor(x))).join(':'),fmt=n=>n>=1e6?(n/1e6).toFixed(2)+'M':n>=1000?(n/1000).toFixed(1)+'K':String(n)
@@ -70,35 +202,59 @@ const badge=s=>`<span class="pill" ${paint(s)}><i class="dot"></i>${states[s]}</
 const tile=p=>`<span class="tile square" ${paint(projects[p][2])}>${I(projects[p][1],21,1.9)}</span>`
 const initial=structuredClone(tasks)
 function replay(){if(seconds>=60){seconds=0;tasks.splice(0,tasks.length,...structuredClone(initial))}playing=!playing;render()}
+let lookup={demand:'',machine:'',demandKey:'',machineKey:''}
 const session=t=>'session-'+t.p+'-'+(t.id<10?'A':String(t.id).padStart(3,'0'))
 const rid=t=>'BF-'+(1086-t.id),trace=t=>'demo-'+(81173454-t.id*231).toString(16)
 const dur=t=>t.dur+(t.s===0?seconds:0),last=t=>t.at+(t.s===0?seconds:0)
 const date=t=>['今天','昨天'][t.day]||t.day+' 天前'
 const active=()=>tasks.filter(t=>t.day<=period*6&&t.p===proj)
 const select=(kind,icon,items,val)=>`<label class="select">${I(icon,16)}${items[val+1]}${I('down',14)}<select aria-label="${items[0]}" onchange="change('${kind}',+this.value)">${items.map((n,i)=>`<option value="${i-1}" ${val===i-1?'selected':''}>${n}</option>`).join('')}</select></label>`
-const go=(i,s=-1,d=-1)=>{tab=i;filter=s;device=d;query='';render();window.scrollTo(0,0)}
-function change(k,v){if(k==='proj'){proj=v;period=0;query='';filter=-1;device=-1;kbQuery='';kbProduct='';}if(k==='period')period=v+1;if(k==='filter')filter=v;if(k==='device')device=v;render()}
+function selectedTask(){
+ const match=/^#run\/([0-9]+)$/.exec(location.hash)
+ return match?tasks[+match[1]]:null
+}
+function enterTask(id,stage){
+ const switching=!!selectedTask()
+ if(!switching)history.replaceState({tab,proj,period,filter,device,query,lookup,scroll:scrollY},'')
+ history[switching?'replaceState':'pushState']({fromList:!switching||history.state?.fromList},'','#run/'+id)
+ render()
+ scrollTo(0,0)
+ if(stage!=null)stageView(id,stage)
+}
+function listBack(){
+ if(history.state?.fromList)history.back()
+ else go(0)
+}
+history.scrollRestoration='manual'
+addEventListener('popstate',e=>{
+ if(modal.open)modal.close()
+ if(e.state?.tab!=null)({tab,proj,period,filter,device,query,lookup}=e.state)
+ render()
+ scrollTo(0,e.state?.scroll||0)
+})
+const go=(i,s=-1,d=-1)=>{
+ if(selectedTask())history.pushState(null,'',location.href.split('#')[0])
+ tab=i;filter=s;device=d;query='';render();window.scrollTo(0,0)}
+function change(k,v){if(k==='proj'){lookup={};proj=v;period=0;query='';filter=-1;device=-1;kbQuery='';kbProduct='';}if(k==='period')period=v+1;if(k==='filter')filter=v;if(k==='device')device=v;render()}
 function header(){
 bar.innerHTML=`<div class="flex"><button class="logo" onclick="period=0;go(0)"><svg width="32" height="32" viewBox="0 0 32 32" aria-hidden="true"><path d="M2 8 16 1l14 7-14 7z" fill="#0db896"/><path d="m2 12 14 7 14-7v6l-14 7-14-7z" fill="#008b78"/><path d="m2 22 14 7 14-7v3l-14 7-14-7z" fill="#164d50"/></svg>BuildFlow</button>
 <nav>${['执行概览','执行记录','项目知识库'].map((n,i)=>`<button class="navbtn ${tab===i?'active':''}" onclick="go(${i})">${I(['grid','list','book'][i])}${n}</button>`).join('')}</nav></div>
 <div class="flex"><button class="demo" onclick="info()">${I('info',15)}演示数据</button><span class="sep"></span><span class="avatar">X</span></div>`}
 const filters=()=>`<label class="select">${I('folder',16)}${projects[proj][0]}${I('down',14)}<select aria-label="切换项目" onchange="change('proj',+this.value)">${projects.map((p,i)=>`<option value="${i}" ${i===proj?'selected':''}>${p[0]}</option>`).join('')}</select></label>`+select('period','date',['今天','近 7 天'],period-1)
-const title=()=>`<div class="line titlebar"><div class="flex"><h1>${['Codex 执行概览','执行记录','项目知识库'][tab]}</h1></div><div class="tools">${filters()}${tab===0?`<button title="每 5 秒模拟一次设备上报" class="ctrl" onclick="replay()">${I(playing?'pause':'play',15)}${playing?'暂停回放':seconds>=60?'重新回放':'模拟回放'}</button>`:''}</div></div>`
-function spark(i,color){
-const series=[[6,7,7,13,12,18,12,15,11,15,21,18,22,29,24,24,30,33],[5,5,5,12,12,12,12,7,7,7,7,7,17,17,17,17,17,17],[5,8,7,9,16,14,19,17,23,21,24,27,23,26,32,31,36,37],[6,12,8,17,13,23,16,19,14,12,20,24,20,30,21,25,35,30]][i]
-const path=series.map((n,j)=>(j?'L':'M')+(j*7)+' '+(42-n)).join(' ')
-return `<svg aria-hidden="true" class="spark" viewBox="0 0 124 46" preserveAspectRatio="none"><defs><linearGradient x1="0" y1="0" x2="0" y2="1" id="f${i}"><stop stop-color="${color}" stop-opacity=".20"/><stop offset="1" stop-color="${color}" stop-opacity="0"/></linearGradient></defs><path d="${path} L119 46H0Z" fill="url(#f${i})"/><path d="${path}" fill="none" stroke="${color}" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/></svg>`
-}
-function stats(all){
-return `<section class="stats">${['执行中','待确认','已完成','Token 消耗'].map((n,i)=>{
-let c=[0,1,2,4][i],val=i===3?fmt(all.reduce((a,t)=>a+t.tok,0)):all.filter(t=>t.s===i).length
-return `<button class="box metric" ${paint(c)} onclick="${i===3?'usage()':`go(1,${i})`}"><div class="flex"><span class="square">${I(['pulse','clock','done','token'][i],17,2)}</span>${n}</div><div class="num">${val}</div>${proj===-1&&!period?spark(i,colors[c][0]):''}</button>`}).join('')}</section>`
-}
+const replayButton=()=>`<button title="每 5 秒模拟一次设备上报" class="ctrl" onclick="replay()">${I(playing?'pause':'play',15)}${playing?'暂停回放':seconds>=60?'重新回放':'模拟回放'}</button>`
+const title=()=>`<div class="line titlebar"><div class="flex"><h1>${['Codex 执行概览','执行记录','项目知识库'][tab]}</h1></div><div class="tools">${filters()}${tab===0?replayButton():''}</div></div>`
+const demandTokens=t=>tasks.filter(r=>r.p===t.p&&session(t)===session(r)).reduce((n,r)=>n+r.tok,0).toLocaleString('zh-CN')
 const localDocs=/*LOCAL_DOCS*/null
 function timing(t,i){
  const w=[1,4,3,3,2,9,5,2,1], sum=k=>w.slice(0,k).reduce((a,b)=>a+b,0)
  const point=k=>last(t)-dur(t)+Math.round(dur(t)*sum(k)/sum(t.k+1))
  return [point(i),point(i+1)]
+}
+function attemptWindow(t,i,n){
+ const [start,end]=timing(t,i)
+ if(t.id!==4||i!==6)return [start,end]
+ const middle=start+Math.floor((end-start)*.4)
+ return n===1?[start,middle]:[middle,end]
 }
 function stageView(id,i,round=0){
  const local=id===-1
@@ -109,8 +265,7 @@ function stageView(id,i,round=0){
  const repeat=id===4&&i===6
  const n=round||(repeat?2:1)
  const available=!local&&s!==5
- let [start,end]=available?timing(t,i):[0,0]
- if(repeat){const middle=start+Math.floor((end-start)*.4);if(n===1)end=middle;else start=middle}
+ const [start,end]=available?attemptWindow(t,i,n):[0,0]
  const result=local?['创建独立个人项目。','确认 Codex 负责研发执行，站点只读展示进度。','明确九阶段节点、轮次切换及文档查看方式。','拟定 Client 上报、Server 展示、飞书归档和数据库方案。'][i]||'此阶段尚未关联资料或执行记录。':!available?'该阶段还未开始，暂时没有执行记录。':repeat&&n===1?'首次验证未通过，播放队列切换后仍保留上一首的进度。':i===t.k?t.msg:['建立独立的演示项目。','核对使用场景和验收条件。','完成页面布局与交互预览。','整理数据结构与实现方案。','覆盖正常、空值和异常路径。','完成本轮开发。','验证通过。','已完成模拟发布。','归档本轮资料。'][i]
  const artifact=['项目说明','产品需求文档','交互原型说明','技术方案','测试用例','开发记录','验证报告','发布记录','迭代复盘'][i]
  const content=local?docs.map(d=>`<a class="artifact" href="${d.url}" target="_blank" rel="noopener noreferrer"><span class="square" ${paint(0)}>${I('book')}</span><div><b>${d.title}</b><small>飞书文档 · 已回读核验</small></div><span class="link">打开飞书 ${I('right',14)}</span></a>`).join(''):available&&[2,3].includes(s)?`<details class="artifactDemo"><summary>${artifact} · 第 ${n} 轮 <span class="minor">查看示例</span></summary><p>${projects[t.p][0]} / ${t.title}</p><p>${result}</p>${repeat?`<p>预期位置 0 秒，实际位置 ${n===1?26:18} 秒。请回到 Codex 核对播放进度初始化。</p>`:''}</details>`:''
@@ -133,24 +288,40 @@ function stageView(id,i,round=0){
 function timeline(t){
 return `<div class="steps">${steps.map((name,i)=>{
 const s=i<t.k?2:i===t.k?t.s:5
-return `<div class="step" role="button" tabindex="0" aria-label="${full[i]} · ${states[s]||'未开始'}" onclick="event.stopPropagation();stageView(${t.id},${i})" title="${full[i]} · ${states[s]||'未开始'}" style="${i<=t.k?'--track:#74cdb9;':''}${i<t.k?'--next:#74cdb9':''}"><span class="node ${s===5?'wait':s!==2?'current':''}" ${paint(s)}>${s===5?'':I(['dots','pause','check','alert'][s],s===0?17:14,s===0?4:3)}</span><label>${i===4?'用例':name}</label></div>`}).join('')}</div>`
+return `<button class="step" aria-label="${full[i]} · ${states[s]||'未开始'}" onclick="event.stopPropagation();enterTask(${t.id},${i})" title="${full[i]} · ${states[s]||'未开始'}" style="${i<=t.k?'--track:#74cdb9;':''}${i<t.k?'--next:#74cdb9':''}"><span class="node ${s===5?'wait':s!==2?'current':''}" ${paint(s)}>${s===5?'':I(['dots','pause','check','alert'][s],s===0?17:14,s===0?4:3)}</span><label>${i===4?'用例':name}</label></button>`}).join('')}</div>`
 }
 const project=t=>`<div class="project">${tile(t.p)}<div><b>${projects[t.p][0]}</b><small>${t.title}</small></div></div>`
 const empty='<div class="empty">没有符合条件的执行记录</div>'
-function flow(pool){
-return `<section id="demoRunTable" class="box"><div class="line panelhead"><div class="flex"><h2>任务进度</h2><span class="count">${pool.length}</span></div><div class="legends">${[2,0,1,3,5].map(s=>`<span class="legend"><i class="dot" ${paint(s)}></i>${states[s]||'未开始'}</span>`).join('')}</div><button class="link" onclick="go(1)">全部记录 ${I('right',15)}</button></div>
-<div class="scroll"><div class="grid thead"><span>项目 / 任务</span><span>状态</span><div class="steps">${steps.map(n=>`<span>${n}</span>`).join('')}</div><span class="time">执行耗时</span></div>
-${pool.map(t=>`<div class="grid row interactive" onclick="detail(${t.id})"><button class="openTrace" aria-label="查看${projects[t.p][0]}执行详情">${project(t)}</button>${badge(t.s)}${timeline(t)}<span class="time">${time(dur(t))}</span><span class="end">${I('right',16)}</span></div>`).join('')||empty}</div></section>`}
+const demoSearch='<div id="demandBox" class="fuzzy"></div><div id="machineBox" class="fuzzy"></div>'
+function searchDemo(){
+ const scoped=active()
+ const demands=groupOptions(scoped.map(t=>[session(t),t.title,trace(t),rid(t)]))
+ const devices=groupOptions(scoped.map(t=>[machines[t.d],machines[t.d]]))
+ const update=()=>{
+  const d=matchKeys(demands,'demand',lookup),m=matchKeys(devices,'machine',lookup)
+  const out=scoped.filter(t=>d.has(session(t))&&m.has(machines[t.d]))
+  if(!tab)document.getElementById('demoFiltered').innerHTML=flow(out)
+  else document.getElementById('results').innerHTML=rows(out)
+ }
+ filterBox('demand','需求',demands,lookup,update)
+ filterBox('machine','设备',devices,lookup,update)
+ update()
+}
+function flow(all){
+const pool=all.filter((t,i)=>all.findIndex(r=>session(r)===session(t))===i)
+return `<section id="demoRunTable" class="box"><div class="line panelhead"><div class="flex"><h2>需求列表</h2><span class="count">${pool.length}</span></div><button class="link" onclick="go(1)">全部记录 ${I('right',15)}</button></div>
+<div class="scroll"><div class="grid thead"><span>需求 / 项目</span><span>状态</span><div class="steps">${steps.map(n=>`<span>${n}</span>`).join('')}</div><span class="time">执行耗时</span></div>
+${pool.map(t=>`<div class="grid row interactive demand-entry" onclick="enterTask(${t.id})"><button class="openTrace project" aria-label="查看${t.title}需求详情">${tile(t.p)}<div><b>${t.title}</b><small>${projects[t.p][0]} · ${tasks.filter(r=>session(r)===session(t)).length} 次执行</small><small>需求 Token ${demandTokens(t)}</small></div></button>${badge(t.s)}${timeline(t)}<span class="time">${time(dur(t))}</span><span class="end">${I('right',16)}</span></div>`).join('')||empty}</div></section>`}
 
 
 function bottom(all){
-return `<div class="spacer"><section class="box"><div class="line panelhead"><h2>最新事件</h2><span class="minor">回放时间 ${time(now())}</span></div>${all.slice().sort((a,b)=>a.day-b.day||last(b)-last(a)).slice(0,5).map(t=>`<button class="event" onclick="detail(${t.id})"><time>${time(last(t))}</time><i class="dot" ${paint(t.s)}></i><b>${projects[t.p][0]}</b><span class="desc">${t.msg}</span><span class="end">${I('right',15)}</span></button>`).join('')}</section>
+return `<div class="spacer"><section class="box"><div class="line panelhead"><h2>最新事件</h2><span class="minor">回放时间 ${time(now())}</span></div>${all.slice().sort((a,b)=>a.day-b.day||last(b)-last(a)).slice(0,5).map(t=>`<button class="event" onclick="enterTask(${t.id})"><time>${time(last(t))}</time><i class="dot" ${paint(t.s)}></i><b>${projects[t.p][0]}</b><span class="desc">${t.msg}</span><span class="end">${I('right',15)}</span></button>`).join('')}</section>
 </div>`}
-function rows(){
-const list=active().filter(t=>(filter<0||t.s===filter)&&(device<0||device===t.d)&&[projects[t.p][0],t.title,trace(t),rid(t),session(t)].join(' ').toLowerCase().includes(query.toLowerCase().trim()))
-return `<div class="grid records thead"><span>项目 / 任务 · ${list.length}</span><span>状态</span><span>当前阶段</span><span>设备</span><span>最近上报</span><span class="time">执行耗时</span><span class="time">Token</span></div>${list.sort((a,b)=>a.day-b.day||last(b)-last(a)).map(t=>`<button class="grid records row" onclick="detail(${t.id})">${project(t)}${badge(t.s)}<span>${full[t.k]}</span><span>${machines[t.d]}</span><span class="minor">${date(t)} ${time(last(t))}</span><span class="time">${time(dur(t))}</span><span class="time">${fmt(t.tok)}</span><span class="end">${I('right',15)}</span></button>`).join('')||empty}`}
+function rows(pool=active()){
+const list=pool.filter(t=>(filter<0||t.s===filter)&&(device<0||device===t.d)&&[projects[t.p][0],t.title,trace(t),rid(t),session(t)].join(' ').toLowerCase().includes(query.toLowerCase().trim()))
+return `<div class="grid records thead"><span>项目 / 任务 · ${list.length}</span><span>状态</span><span>当前阶段</span><span>设备</span><span>最近上报</span><span class="time">执行耗时</span><span class="time">Token</span></div>${list.sort((a,b)=>a.day-b.day||last(b)-last(a)).map(t=>`<button class="grid records row" onclick="enterTask(${t.id})">${project(t)}${badge(t.s)}<span>${full[t.k]}</span><span>${machines[t.d]}</span><span class="minor">${date(t)} ${time(last(t))}</span><span class="time">${time(dur(t))}</span><span class="time">${fmt(t.tok)}</span><span class="end">${I('right',15)}</span></button>`).join('')||empty}`}
 function records(){
-return `<div class="tools tabletools"><label class="ctrl search">${I('search')}<input placeholder="任务、项目、Trace 或 Session" oninput="query=this.value;document.getElementById('results').innerHTML=rows()"></label>${select('filter','pulse',['全部状态',...states],filter)}${select('device','monitor',['全部设备',...machines],device)}<button class="link" onclick="period=0;go(1)">重置筛选</button></div><div class="box scroll" id="results">${rows()}</div>`}
+return `<div class="tools tabletools"><label class="ctrl search">${I('search')}<input placeholder="任务、项目、Trace 或 Session" oninput="query=this.value;searchDemo()"></label>${select('filter','pulse',['全部状态',...states],filter)}${demoSearch}<button class="link" onclick="lookup={};period=0;go(1)">重置筛选</button></div><div class="box scroll" id="results">${rows()}</div>`}
 let kbQuery='',kbProduct=''
 function demoSummary(t){
  return t.title+'。'+['返回列表时保留上一次的阅读位置和筛选条件。','按项目时区汇总，数据缺失的日期保留空值。','切换时区时同时显示出发地和到达地时间。','跨月统计时使用个人时区的自然日。','切换播放队列前清空上首曲目的播放进度。'][t.p]
@@ -164,27 +335,52 @@ function demoKnowledge(){
  return `<section class="box" style="padding:20px"><div class="tools tabletools"><input class="ctrl" aria-label="搜索项目知识" placeholder="搜索项目知识" oninput="kbQuery=this.value;document.getElementById('entries').innerHTML=demoEntries()">
  <select class="ctrl" aria-label="知识产品类型" onchange="kbProduct=this.value;document.getElementById('entries').innerHTML=demoEntries()"><option value="">所有产品类型</option><option value="b">B 端</option><option value="c">C 端</option></select></div><div id="entries">${demoEntries()}</div></section>`
 }
+function graphStage(t,name,i){
+ const state=i<t.k?2:i>t.k?5:t.s
+ const stage={name,compact:['初始','需求','原型','设计','用例','编码','验证','发布','归档'][i],status:['running','waiting','done','failed',null,'idle'][state]}
+ if(state===5)return stage
+ const attempt=t.id===4&&i===6?2:1,[start,end]=attemptWindow(t,i,attempt)
+ const done=state===2||state===3
+ return {...stage,attempt,elapsed:time(end-start),docs:done?1:0,demo:true,
+  version:done?'产物 v'+attempt:null,review:done?(state===2?'评审通过':'需修改'):'待评审'}
+}
+function taskPage(t){
+ proj=t.p
+ if(t.day)period=1
+ const runs=tasks.filter(r=>session(r)===session(t))
+ const switcher=runs.length>1?`<label class="flex">切换执行<select class="ctrl" aria-label="切换执行" onchange="enterTask(+this.value)">${runs.map(r=>`<option value="${r.id}" ${r===t?'selected':''}>${rid(r)} · ${states[r.s]} · ${time(last(r))}</option>`).join('')}</select></label>`:''
+ app.innerHTML=`<div class="line demo-crumb"><button class="link" onclick="listBack()">${I('right',14)}${tab===1?'返回执行记录':'返回需求列表'}</button><small>${projects[proj][0]} / 需求详情</small></div>
+ <div class="line demo-title"><h1>需求详情</h1><div class="tools">${switcher}${replayButton()}</div></div>
+ <div id="demoGraph" hidden></div><div class="foot">合成数据 · 仅供演示</div>`
+ if(!window.buildFlowGraph){
+  const placeholder=document.getElementById('demoGraph')
+  placeholder.hidden=false
+  placeholder.innerHTML=`<section class="box panelhead"><h2>${t.title}</h2>${timeline(t)}<button class="link" onclick="detail(${t.id})">执行详情</button></section>`
+  return
+ }
+ window.buildFlowGraph(document.getElementById('demoGraph'),[{
+  key:trace(t),name:t.title,trace:machines[t.d]+' · '+trace(t),index:t.k,time:time(last(t)),
+  elapsed:time(dur(t)),tokens:demandTokens(t),status:['running','waiting','completed','failed'][t.s],
+  detail:()=>detail(t.id),stage:i=>stageView(t.id,i),stages:full.map((name,i)=>graphStage(t,name,i))
+ }])
+}
 function render(){
-header();const a=active();app.innerHTML=title()+(tab===0?stats(a)+flow(a)+bottom(a):tab===1?records():demoKnowledge())+`<div class="foot">BuildFlow · Codex 执行观测　/　合成数据 · 未连接真实设备</div>`
-if(tab===1)app.querySelector('input').value=query
-if(tab===2){app.querySelector('input').value=kbQuery;app.querySelector('[aria-label="知识产品类型"]').value=kbProduct}
-window.buildFlowGraph?.(document.getElementById('demoRunTable'),a.map(t=>({
- key:trace(t),name:projects[t.p][0],trace:t.title,index:t.k,time:time(last(t)),elapsed:time(dur(t)),tokens:t.tok.toLocaleString(),status:['running','waiting','completed','failed'][t.s],
- detail:()=>detail(t.id),stage:i=>stageView(t.id,i),
- stages:full.map((name,i)=>({name,compact:['初始','需求','原型','设计','用例','编码','验证','发布','归档'][i],
- status:i<t.k?'done':i>t.k?'idle':['running','waiting','completed','failed'][t.s],docs:i<t.k||i===t.k&&t.s===3?1:0}))
-})))
+ header()
+ const selected=selectedTask()
+ document.title=selected?selected.title+' · BuildFlow':'BuildFlow · Codex 执行观测'
+ if(selected)return taskPage(selected)
+ window.buildFlowGraph?.(null,[])
+ const a=active()
+ app.innerHTML=title()+(tab===0?'<div class="tools tabletools">'+demoSearch+'<button class="link" onclick="lookup={};render()">重置</button></div><div id="demoFiltered"></div>':tab===1?records():demoKnowledge())+`<div class="foot">BuildFlow · Codex 执行观测　/　合成数据 · 未连接真实设备</div>`
+ if(tab===1)app.querySelector('input').value=query
+ if(tab!==2)searchDemo()
+ if(tab===2){app.querySelector('input').value=kbQuery;app.querySelector('[aria-label="知识产品类型"]').value=kbProduct}
 }
 function show(name,html,drawer=false){
 modal.className=drawer?'drawer':'';modal.innerHTML=`<div class="line"><h2 id="dialogtitle">${name}</h2><button class="x" aria-label="关闭" onclick="modal.close()">${I('x',20)}</button></div>${html}`
 modal.setAttribute('aria-labelledby','dialogtitle');modal.showModal();modal.scrollTop=0}
 modal.addEventListener('click',e=>{if(e.target===modal&&e.clientX<modal.getBoundingClientRect().left)modal.close()})
-function info(){show('关于这次演示',`<p>这里展示的是 Codex 设备上报的模拟执行记录。所有项目、设备、耗时与 Token 数据均为虚构，未连接任何真实服务。</p><p>点击「模拟回放」可以每 5 秒推进执行时间并模拟阶段变化。点击任务可查看各阶段用时和事件。待确认事项需要在 Codex 中处理。</p><p>概览数字按上报日期和项目筛选。迷你曲线仅示意趋势，设备列表展示所有设备。刷新页面可重置演示。</p>`)}
-function usage(){
-let a=active(),total=a.reduce((s,t)=>s+t.tok,0)
-show('Token 消耗明细',`<p>${period?'近 7 天':'今天'} · ${a.length} 条记录</p><div class="num">${total.toLocaleString()}</div><div class="spacer">${projects.map(([n],p)=>{
-let value=a.filter(t=>t.p===p).reduce((s,t)=>s+t.tok,0)
-return value?`<div class="stage">${tile(p)}<span style="width:110px">${n}</span><div class="rail"><i style="width:${value/total*100}%;background:${colors[projects[p][2]][0]}"></i></div>${value.toLocaleString()}</div>`:''}).join('')}</div><p class="minor">每条 Trace 仅计算一次输入与输出 Token 的合计。</p>`)}
+function info(){show('关于这次演示',`<p>这里展示的是 Codex 设备上报的模拟执行记录。所有项目、设备、耗时与 Token 数据均为虚构，未连接任何真实服务。</p><p>点击「模拟回放」可以每 5 秒推进执行时间并模拟阶段变化。点击任务可查看各阶段用时和事件。待确认事项需要在 Codex 中处理。</p><p>需求用量汇总同项目、同会话的执行。点击需求可以进入阶段图，同一需求可切换执行。刷新页面可重置演示。</p>`)}
 function detail(id){
 const t=tasks[id],weights=[1,4,3,3,2,9,5,2,1],end=last(t),start=end-dur(t),total=weights.slice(0,t.k+1).reduce((a,b)=>a+b),events=[[end,t.msg]]
 let pos=0
@@ -200,7 +396,7 @@ show('执行详情',`<div class="detail"><div class="line">${project(t)}${badge(
 <div class="line"><h3>阶段耗时</h3><small>点击阶段查看详情 · 分 : 秒</small></div>${stages}
 <h3 class="spacer" style="margin-bottom:12px">Trace 事件</h3>${events.sort((a,b)=>b[0]-a[0]).map(([at,msg])=>`<div class="log"><time class="mono">${time(at)}</time>${msg}</div>`).join('')}<div class="foot">模拟快照 · 只读</div>`,true)}
 setInterval(()=>{
-if(!playing||modal.open||tab!==0)return
+if(!playing||modal.open||(tab!==0&&!selectedTask()))return
 seconds+=5
 for(const t of tasks.filter(t=>t.s===0)){
 t.tok+=160

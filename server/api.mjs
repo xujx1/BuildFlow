@@ -11,6 +11,9 @@ function valid(e,project){
  if(!only(e,'run seq occurred payload skill')||e.skill!=='buildflow'||!int(e.seq,1)||!int(e.occurred,1)||e.occurred>Date.now()+300000)return false
  const p=e.payload
  if(!p||!id(p.project)||p.project!==project)return false
+ if(p.kind==='trace')return only(p,'kind project sessionId traceId')&&
+  typeof e.run==='string'&&/^[a-f0-9]{32}$/.test(e.run)&&typeof p.sessionId==='string'&&/^bf-[a-f0-9]{32}$/.test(p.sessionId)&&
+  typeof p.traceId==='string'&&/^[a-f0-9]{32}$/.test(p.traceId)
  if(p.kind==='heartbeat')return e.run==='@heartbeat'&&only(p,'project kind')
  if(!id(e.run)||!int(p.stage)||p.stage>8||!int(p.attempt,1))return false
  if(p.sessionId!==undefined&&(typeof p.sessionId!=='string'||!/^bf-[0-9a-f]{32}$/.test(p.sessionId)))return false
@@ -26,7 +29,9 @@ function valid(e,project){
   ['prd','prototype','design','report','test','release','review','spec','code','notes'].includes(p.doc)&&int(p.version,1)&&
   (p.sync==='verified'?typeof p.url==='string'&&/^https:\/\/[a-z0-9-]+\.feishu\.cn\/docx\/[a-zA-Z0-9]{16,50}$/.test(p.url):
   ['pending','failed'].includes(p.sync)&&p.url===undefined)
- return p.kind==='stage'&&only(p,'kind project stage attempt mode state tokens reasonCode previousRun category revision quality checks elapsedMs sessionId product skillVersion promptVersion rubricVersion rootVersion weights threshold reviewerScore reviewerPassed')&&
+ return p.kind==='stage'&&only(p,'kind project stage attempt mode state tokens reasonCode previousRun category revision quality checks elapsedMs sessionId product skillVersion promptVersion rubricVersion rootVersion weights threshold reviewerScore reviewerPassed reviewerChecks fromStage fromAttempt changeCode')&&
+  ((p.fromStage===undefined&&p.fromAttempt===undefined&&p.changeCode===undefined)||(int(p.fromStage)&&p.fromStage<=8&&int(p.fromAttempt,1)&&['retry','return','repeat','revision'].includes(p.changeCode)))&&
+  (p.reviewerChecks===undefined||(int(p.reviewerChecks)&&p.reviewerChecks<=15&&p.reviewerPassed===(p.reviewerChecks===15)))&&
   ((p.reviewerScore===undefined&&p.reviewerPassed===undefined)||(int(p.reviewerScore)&&p.reviewerScore<=100&&typeof p.reviewerPassed==='boolean'&&p.reviewerPassed===(p.reviewerScore===100)))&&
   (p.product===undefined||['b','c'].includes(p.product))&&
   ['skillVersion','promptVersion','rubricVersion','rootVersion'].every(k=>p[k]===undefined||int(p[k]))&&
@@ -36,11 +41,11 @@ function valid(e,project){
   (p.quality===undefined||int(p.quality)&&p.quality<=100)&&
   (p.checks===undefined||int(p.checks)&&p.checks<=15&&int(p.quality))&&
   (p.elapsedMs===undefined||int(p.elapsedMs))&&
-  ['quick','standard','professional'].includes(p.mode)&&['running','waiting','failed','done','skipped','completed'].includes(p.state)&&
+  ['quick','standard','professional'].includes(p.mode)&&['running','waiting','failed','done','skipped','completed','superseded'].includes(p.state)&&(p.state!=='superseded'||p.reasonCode==='revision')&&
   (p.category===undefined||['site','dashboard','tool','prototype','game','miniapp','app','service'].includes(p.category))&&
   (p.tokens===undefined||int(p.tokens))&&(p.previousRun===undefined||id(p.previousRun)&&p.previousRun!==e.run)&&
   (p.revision===undefined||typeof p.revision==='string'&&/^[a-f0-9]{7,40}$/.test(p.revision))&&
-  (p.reasonCode===undefined||['approval','requirements','prototype','test','build','timeout','deployment','interrupted','review','dependency'].includes(p.reasonCode))
+  (p.reasonCode===undefined||['approval','requirements','prototype','test','build','timeout','deployment','interrupted','review','dependency','rejected','revision'].includes(p.reasonCode))
 }
 async function write(req,env){
  const key=req.headers.get('x-buildflow-key')
@@ -52,7 +57,11 @@ async function write(req,env){
  let e
  try{const body=await req.text();if(body.length>4096)return error(413);e=JSON.parse(body)}catch{return error(400)}
  if(!valid(e,auth.project))return error(400)
- const pk=[auth.owner,auth.device,e.run,e.seq]
+ if(e.payload.kind==='trace'&&e.payload.traceId!==await executionTrace(e.payload.sessionId,auth.project,e.run))return error(400)
+ // ':' cannot occur in a wire run ID. Continue existing unprefixed runs in place.
+ const legacy=await env.DB.prepare("SELECT 1 FROM events WHERE owner=? AND device=? AND run=? AND json_extract(payload,'$.project')=? LIMIT 1")
+  .bind(auth.owner,auth.device,e.run,auth.project).first()
+ const pk=[auth.owner,auth.device,legacy?e.run:auth.project+':'+e.run,e.seq]
  if(e.payload.kind==='knowledge'){
   const p=e.payload
   const archive=await env.DB.prepare(`SELECT count(DISTINCT json_extract(payload,'$.kind')) n FROM events
@@ -69,27 +78,45 @@ async function write(req,env){
  const prev=await env.DB.prepare('SELECT occurred,payload FROM events WHERE owner=? AND device=? AND run=? AND seq=?').bind(...pk).first()
  return prev&&prev.occurred===e.occurred&&prev.payload===encoded?send({accepted:true,duplicate:true}):error(409)
 }
-const summary=`WITH raw AS (
- SELECT device,run,seq,occurred,payload,json_extract(payload,'$.kind') kind,
+const summary=`WITH raw AS MATERIALIZED (
+ SELECT device,substr(run,instr(run,':')+1) run,seq,occurred,payload,json_extract(payload,'$.attempt') attempt,json_extract(payload,'$.kind') kind,
  json_extract(payload,'$.stage') stage,json_extract(payload,'$.state') state
- FROM events WHERE owner=? AND json_extract(payload,'$.project')=? AND run!='@heartbeat'
+ FROM events WHERE owner=? AND json_extract(payload,'$.project')=? AND substr(run,instr(run,':')+1)!='@heartbeat'
 ), aggregate_runs AS (
  SELECT device,run,max(seq)-count(*) missing,
  min(CASE WHEN kind='stage' THEN occurred END) started,
+ max(CASE WHEN seq=1 AND kind='stage' AND state IN ('running','waiting') THEN occurred END) origin,
+ max(CASE WHEN kind='trace' THEN json_extract(payload,'$.traceId') END) receipt,
+ count(DISTINCT CASE WHEN kind='stage' THEN json_extract(payload,'$.sessionId') END) sessionCount,
  max(CASE WHEN kind='stage' THEN seq END) lastseq,
  max(json_extract(payload,'$.tokens')) tokens,
  group_concat(DISTINCT CASE WHEN kind='evidence' THEN stage END) evidence,
  max(json_extract(payload,'$.previousRun')) previousRun
  FROM raw GROUP BY device,run
-), newest AS (
- SELECT device,run,stage,max(seq) seq FROM raw WHERE kind='stage' GROUP BY device,run,stage
-), phases AS (
- SELECT device,run,json_group_object(stage,state) steps FROM newest JOIN raw USING (device,run,stage,seq) GROUP BY device,run
 )
-SELECT r.device,r.run,r.occurred,r.stage,r.state,a.started,a.missing,a.tokens,a.previousRun,a.evidence,p.steps,
+SELECT r.device,r.run,r.occurred,r.stage,r.state,a.started,a.origin,a.receipt,a.sessionCount,a.missing,a.tokens,a.previousRun,a.evidence,
  json_extract(r.payload,'$.product') product,json_extract(r.payload,'$.sessionId') sessionId,json_extract(r.payload,'$.project') project,json_extract(r.payload,'$.mode') mode,
  json_extract(r.payload,'$.category') category,json_extract(r.payload,'$.reasonCode') reasonCode
- FROM raw r JOIN aggregate_runs a USING(device,run) JOIN phases p USING(device,run) WHERE r.seq=a.lastseq`
+ FROM raw r JOIN aggregate_runs a USING(device,run) WHERE r.seq=a.lastseq`
+async function executionTrace(session,project,run){
+ return (await digest([session,project,run].join(':'))).slice(0,32)
+}
+function destination(env,owner,project){
+ try{
+  const id=JSON.parse(env.BF_LANGFUSE_PROJECTS||'{}')?.[owner]?.[project]
+  if(typeof id==='string'&&/^[a-zA-Z0-9_-]{1,80}$/.test(id))return 'https://jp.cloud.langfuse.com/project/'+id
+ }catch{}
+ return null
+}
+async function present({origin,receipt,sessionCount,...r},base,clock){
+ const active=['running','waiting'].includes(r.state)
+ const end=active?clock:r.occurred
+ const elapsedMs=origin!=null&&!r.missing&&origin===r.started&&r.occurred>=origin&&end>=r.occurred?end-origin:null
+ const traceId=r.sessionId&&sessionCount===1?await executionTrace(r.sessionId,r.project,r.run):null
+ const linked=base&&traceId&&receipt===traceId
+ return {...r,steps:Object.fromEntries(Object.entries(r.stageStats).map(([i,p])=>[i,p.state])),evidence:r.evidence?r.evidence.split(',').map(Number):[],
+   elapsedMs,asOf:end,traceId,traceUrl:linked?base+'/traces/'+traceId:null,sessionUrl:linked?base+'/sessions/'+r.sessionId:null}
+}
 async function read(url,env,owner){
  const db=env.DB
  const params=url.searchParams
@@ -103,7 +130,11 @@ async function read(url,env,owner){
  const all=async(sql,...args)=>(await db.prepare(sql).bind(owner,project,...args).all()).results
  if(url.pathname==='/v1/materials'){
   const base=owner==='primary'&&project==='BuildFlow'?JSON.parse(env.BF_DOCS||'[]').map(d=>({...d,project})):[]
-  const results=await all("SELECT device,run,payload FROM events WHERE owner=? AND json_extract(payload,'$.project')=? AND json_extract(payload,'$.kind')='artifact' AND json_extract(payload,'$.sync')='verified' ORDER BY received DESC LIMIT 500")
+  const results=await all(`SELECT device,substr(run,instr(run,':')+1) run,payload FROM (
+    SELECT *,row_number() OVER (PARTITION BY device,run,json_extract(payload,'$.stage'),json_extract(payload,'$.attempt'),
+     json_extract(payload,'$.doc'),json_extract(payload,'$.version') ORDER BY seq DESC) AS rank
+    FROM events WHERE owner=? AND json_extract(payload,'$.project')=? AND json_extract(payload,'$.kind')='artifact'
+   ) WHERE rank=1 ORDER BY received DESC LIMIT 500`)
   return send([...base,...results.map(({device,run,payload})=>({...JSON.parse(payload),device,run}))])
  }
  if(url.pathname==='/v1/knowledge'){
@@ -111,7 +142,7 @@ async function read(url,env,owner){
   const product=params.get('product')||''
   const start=Number(params.get('cursor')||0)
   if(!int(start)||q.length>100||!['','b','c'].includes(product))return error(400)
-  const entries=await all(`SELECT run,device,occurred,json_extract(payload,'$.summary') summary,
+  const entries=await all(`SELECT substr(run,instr(run,':')+1) run,device,occurred,json_extract(payload,'$.summary') summary,
    json_extract(payload,'$.product') product,json_extract(payload,'$.url') url
    FROM events WHERE owner=? AND json_extract(payload,'$.project')=?
    AND json_extract(payload,'$.kind')='knowledge' AND (?='' OR json_extract(payload,'$.product')=?)
@@ -120,14 +151,14 @@ async function read(url,env,owner){
   return send({entries:entries.slice(0,100),next:entries.length>100?start+100:null})
  }
  if(url.pathname==='/v1/devices'){
-  const ds=await all("SELECT device,max(received) received,max(CASE WHEN run='@heartbeat' THEN min(received,occurred) END) heartbeat FROM events WHERE owner=? AND json_extract(payload,'$.project')=? GROUP BY device")
+  const ds=await all("SELECT device,max(received) received,max(CASE WHEN substr(run,instr(run,':')+1)='@heartbeat' THEN min(received,occurred) END) heartbeat FROM events WHERE owner=? AND json_extract(payload,'$.project')=? GROUP BY device")
   return send({devices:ds.map(d=>({...d,online:d.heartbeat!=null&&Date.now()-d.heartbeat<90000}))})
  }
  const match=/^\/v1\/runs\/([\w-]+)\/([\w-]+)$/.exec(url.pathname)
  const cursor=Number(params.get('cursor')||0)
  if(!int(cursor))return error(400)
  if(match){
-  const rows=await all("SELECT seq,occurred,received,payload FROM events WHERE owner=? AND json_extract(payload,'$.project')=? AND device=? AND run=? AND seq>? ORDER BY seq LIMIT 401",match[1],match[2],cursor)
+  const rows=await all("SELECT seq,occurred,received,payload FROM events WHERE owner=? AND json_extract(payload,'$.project')=? AND device=? AND substr(run,instr(run,':')+1)=? AND seq>? ORDER BY seq LIMIT 401",match[1],match[2],cursor)
   if(!rows.length&&!cursor)return error(404)
   return send({events:rows.slice(0,400).map(r=>({...r,payload:JSON.parse(r.payload)})),next:rows.length>400?rows[399].seq:null})
  }
@@ -142,7 +173,25 @@ async function read(url,env,owner){
  const limit=Math.min(Number(params.get('limit')||30),200)
  if(!int(limit,1))return error(400)
  const rows=await all(sql+' ORDER BY occurred DESC,device,run LIMIT ? OFFSET ?',...args,limit+1,cursor)
- return send({runs:rows.slice(0,limit).map(r=>({...r,steps:JSON.parse(r.steps),evidence:r.evidence?r.evidence.split(',').map(Number):[]})),next:rows.length>limit?cursor+limit:null})
+ // Fetch attempts only for visible runs. Limit binds per batch for D1.
+ const byRun=new Map(rows.map(row=>[row.device+':'+row.run,row]))
+ for(const row of rows)row.stageStats={}
+ for(let offset=0;offset<rows.length;offset+=30){
+  const batch=rows.slice(offset,offset+30)
+  const marks=batch.map(()=>'(?,?,?)').join(',')
+  const phases=await all(`WITH scope(owner,project) AS (VALUES (?,?)), page(device,legacy,scoped) AS (VALUES ${marks})
+    SELECT e.device,p.legacy AS run,e.occurred,e.payload FROM scope s CROSS JOIN page p CROSS JOIN events e
+    WHERE e.owner=s.owner AND e.device=p.device AND e.run IN (p.legacy,p.scoped)
+     AND json_extract(e.payload,'$.project')=s.project AND json_extract(e.payload,'$.kind')='stage'
+    ORDER BY e.seq`,...batch.flatMap(t=>[t.device,t.run,project+':'+t.run]))
+  for(const e of phases){
+   const stages=byRun.get(e.device+':'+e.run).stageStats,p=JSON.parse(e.payload),old=stages[p.stage]
+   const started=old?.attempt===p.attempt?old.started:null
+   stages[p.stage]={...p,occurred:e.occurred,started:started??(p.state==='running'?e.occurred:null)}
+  }
+ }
+ const base=destination(env,owner,project),clock=Date.now()
+ return send({runs:await Promise.all(rows.slice(0,limit).map(r=>present(r,base,clock))),next:rows.length>limit?cursor+limit:null})
 }
 export async function api(req,env,owner){
  const url=new URL(req.url)

@@ -5,8 +5,8 @@ from langfuse import Service, NoRedirect
 ROOT=pathlib.Path(__file__).resolve().parents[1]
 MODES=('quick','standard','professional')
 CATEGORIES=('site','dashboard','tool','prototype','game','miniapp','app','service')
-STATES=('running','waiting','done','failed','skipped','completed')
-REASONS=('approval','requirements','prototype','test','build','timeout','deployment','interrupted','review','dependency')
+STATES=('running','waiting','done','failed','skipped','completed','superseded')
+REASONS=('approval','requirements','prototype','test','build','timeout','deployment','interrupted','review','dependency','rejected','revision')
 
 def now():return int(time.time()*1000)
 class Flow:
@@ -63,7 +63,10 @@ class Flow:
     def append(self,run,p,turn=None):
         with self.db:
             self.db.execute('BEGIN IMMEDIATE')
-            self.session(run,flush=p['kind'] in ('evidence','artifact','knowledge'))
+            self.session(run,flush=p['kind'] in ('evidence','artifact','knowledge','trace'))
+            if p['kind']=='trace':
+                if self.db.execute("SELECT 1 FROM queue WHERE run=? AND json_extract(event,'$.payload.kind')='trace'",(run,)).fetchone():
+                    return False
             if p['kind']=='artifact':
                 try:self.session(run)
                 except ValueError:
@@ -97,7 +100,7 @@ class Flow:
             seq=self.db.execute('SELECT coalesce(max(seq),0)+1 FROM queue WHERE run=?',(run,)).fetchone()[0]
             event=dict(skill='buildflow',run=run,seq=seq,occurred=now(),payload=dict(p,project=self.project))
             self.db.execute('INSERT INTO queue(run,seq,event,delivered,observed) VALUES(?,?,?,0,?)',
-                            (run,seq,json.dumps(event),int(not self.metrics or p['kind'] not in ('stage','usage'))))
+                            (run,seq,json.dumps(event),int(not self.metrics or p['kind'] not in ('stage','usage','artifact'))))
             if p.get('state')=='completed':self.db.execute('UPDATE sessions SET closed=1 WHERE run=?',(run,))
             return p['tokens'] if turn else True
     def observe_usage(self,run,usage,turn=None):
@@ -122,15 +125,34 @@ class Flow:
             p['url']=url
         self.append(run,p)
     def stage(self,run,stage,state,attempt=1,tokens=None,reason=None,revision=None,quality=None,checks=None,
-              product=None,skill_version=None,prompt_version=None,rubric_version=None,rubric=None,root_version=None,reviewer_score=None,reviewer_passed=None):
+              product=None,skill_version=None,prompt_version=None,rubric_version=None,rubric=None,root_version=None,reviewer_score=None,reviewer_passed=None,reviewer_checks=None,from_stage=None,from_attempt=None,change_code=None):
         mode,category,previous=self.session(run)
         if stage not in range(9) or state not in STATES or attempt<1 or reason and reason not in REASONS:raise ValueError('Invalid stage')
         if tokens is not None and tokens<0 or revision and not re.fullmatch('[0-9a-f]{7,40}',revision):raise ValueError('Invalid evidence')
         p=dict(kind='stage',mode=mode,category=category,stage=stage,state=state,attempt=attempt)
+        if state=='superseded' and reason!='revision':raise ValueError('Expected revision')
+        last=self.latest(run)
+        if last and change_code is None:
+            prior=last['payload']
+            src=(prior['stage'],prior['attempt'])
+            if src==(stage,attempt):
+                for key in ('fromStage','fromAttempt','changeCode'):
+                    if key in prior:p[key]=prior[key]
+            elif stage<src[0] or attempt>1:
+                from_stage,from_attempt=src
+                change_code='return' if stage<src[0] else 'retry' if stage==src[0] else 'repeat'
+        if change_code is not None:
+            if (type(from_stage)!=int or from_stage not in range(9) or type(from_attempt)!=int or from_attempt<1
+                    or change_code not in ('retry','return','repeat','revision')):raise ValueError('Invalid change')
+            p.update(fromStage=from_stage,fromAttempt=from_attempt,changeCode=change_code)
         if reviewer_score is not None or reviewer_passed is not None:
             if type(reviewer_score)!=int or not 0<=reviewer_score<=100 or type(reviewer_passed)!=bool:
                 raise ValueError('Invalid reviewer result')
             p.update(reviewerScore=reviewer_score,reviewerPassed=reviewer_passed)
+            if reviewer_checks is not None:
+                if type(reviewer_checks)!=int or reviewer_checks not in range(16) or (reviewer_checks==15)!=reviewer_passed:
+                    raise ValueError('Invalid independent check mask')
+                p['reviewerChecks']=reviewer_checks
         if product is not None:
             if product not in ('b','c'):raise ValueError('Invalid product')
             p['product']=product
@@ -187,15 +209,36 @@ class Flow:
         with (self.folder/(run+'.send.lock')).open('a') as lock:
             fcntl.flock(lock,fcntl.LOCK_EX)
             return self._flush(run)
+    def confirm_trace(self,run,trace):
+        # Acknowledgement is separate from execution status, can be retried after close.
+        self.session(run,flush=True)
+        if not self.permitted(run,0) or not self.permitted(run,1):raise ValueError('Destination changed')
+        if trace!=Service.trace_id(self.session_id,self.project,run):raise ValueError('Trace mismatch')
+        return self.append(run,dict(kind='trace',traceId=trace,sessionId=self.session_id))
+
     def _flush(self,run):
         self.session(run,flush=True)
-        for field,fn in [('delivered',self.sender),('observed',self.metrics)]:
+        linked=False
+        for phase,(field,fn) in enumerate([('delivered',self.sender),('observed',self.metrics),('delivered',self.sender)]):
+            if phase==2 and not linked:continue
             if not fn or not self.permitted(run,int(field=='observed')):continue
             for i,body in self.db.execute('SELECT id,event FROM queue WHERE run=? AND '+field+'=0 ORDER BY seq',(run,)).fetchall():
                 try:
                     event=json.loads(body)
-                    if field=='observed':event['payload'].setdefault('sessionId',self.session_id)
-                    fn(event)
+                    if field=='observed':
+                        event['payload'].setdefault('sessionId',self.session_id)
+                        event['timeline']=True
+                        if event['payload']['kind']=='artifact':
+                            p=event['payload']
+                            event['payload']={k:p[k] for k in ('kind','stage','attempt','project','sessionId','version','sync','doc')}
+                        if event['payload'].get('state')=='completed':
+                            first=self.db.execute('SELECT event FROM queue WHERE run=? AND seq=1',(run,)).fetchone()
+                            start=json.loads(first[0]) if first else None
+                            if start and start['payload'].get('state') in ('running','waiting'):
+                                event['runStarted']=start['occurred']
+                    ack=fn(event)
+                    if field=='observed' and self.sender and isinstance(ack,str) and self.permitted(run,0):
+                        linked=self.confirm_trace(run,ack) or linked
                 except Exception:break
                 with self.db:self.db.execute('UPDATE queue SET '+field+'=1 WHERE id=?',(i,))
         return self.db.execute('SELECT count(*) FROM queue WHERE run=? AND (delivered=0 OR observed=0)',(run,)).fetchone()[0]

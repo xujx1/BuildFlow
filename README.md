@@ -22,7 +22,7 @@
 - [飞书工具](client/feishu_mcp.py) 只处理预先允许并核对内容的材料。PRD 需要独立 HTML 和截图，成功后进行附件核验。
 - [服务端](server/worker.mjs) 为 Sites Worker，使用 D1 存储。浏览器凭登录身份读，设备授权只能写。匿名演示与个人工作区隔离。
 - [观测](client/langfuse.py) 通过 OTLP 传递白名单指标。管理 Skill、Prompt 和只匹配 BuildFlow 结果的代码评价规则。默认不启用。
-- [使用手册](docs/local.md) · [产品需求](docs/PRD.md) · [技术设计](docs/design.md) · [1.2 验收记录](docs/verification-1.2.md) · [早期验收记录](docs/verification.md)
+- [使用手册](docs/local.md) · [产品需求](docs/PRD.md) · [技术设计](docs/design.md) · [观测与评分核对](docs/observability-audit.md) · [1.2 验收记录](docs/verification-1.2.md) · [早期验收记录](docs/verification.md)
 
 ## 验证
 

@@ -17,7 +17,7 @@ test('workspace and knowledge isolation, matching approved archive and authentic
   const common={project,stage:8,attempt:1}
   const push=(seq,extra)=>worker.fetch(new Request('https://example.invalid/v1/events',{method:'POST',
    headers:{'Content-Type':'application/json','x-buildflow-key':project.repeat(9)},
-   body:JSON.stringify({skill:'buildflow',run:project+'1',seq,occurred:Date.now(),payload:{...common,...extra}})}),env)
+   body:JSON.stringify({skill:'buildflow',run:'shared1',seq,occurred:Date.now(),payload:{...common,...extra}})}),env)
   const note={kind:'knowledge',product:'c',summary:project+' 筛选后返回列表时应保留搜索条件。',url}
   assert.equal((await push(3,note)).status,409)
   assert.equal((await push(1,{kind:'artifact',doc:'review',version:1,sync:'verified',url})).status,201)
@@ -28,6 +28,13 @@ test('workspace and knowledge isolation, matching approved archive and authentic
  }
  assert.deepEqual((await(await get('projects')).json()).projects,projects)
  assert.equal((await get('runs')).status,400)
+ for(const project of projects){
+  const r=(await(await get('runs?project='+project)).json()).runs[0]
+  assert.equal(r.run,'shared1')
+  assert.equal(r.stageStats[8].attempt,1)
+  const d=await(await get('runs/mac/shared1?project='+project)).json()
+  assert.deepEqual(d.events.map(e=>e.payload.project),Array(3).fill(project))
+ }
  for(const path of ['runs','materials','knowledge','devices']){
   const q=path+'?project=Alpha'
   assert.equal((await get(q,null)).status,401)

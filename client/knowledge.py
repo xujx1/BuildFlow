@@ -89,7 +89,7 @@ def safe_summary(summary, data):
         return False
     # A summary must be independently written. Do not echo the task or clarification transcript.
     private = [data.get('goal')]
-    private.extend(s.get('decision') for s in data.get('steps', []))
+    private.extend(s.get(k) for s in data.get('steps', []) for k in ('decision','requested_change'))
     for item in data.get('questions', []):
         private.extend([item.get('question'), item.get('answer')])
     return not any(unicodedata.normalize('NFKC', source).casefold() in normalized

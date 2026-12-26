@@ -40,6 +40,8 @@ class ReviewGate(unittest.TestCase):
             self.assertEqual((init['stage'], init['state'], init['reason']), (0, 'waiting', 'review'))
             self.assertEqual(self.act('resume')['review_request'], init['review_request'])
             with self.assertRaises(ValueError):
+                self.act('revise', decision='初始化尚未完成')
+            with self.assertRaises(ValueError):
                 self.act('approve', decision='不能代替独立评审')
             with self.assertRaises(ValueError):
                 self.act('review', response=self.response(init, reviewer='self'))
@@ -50,6 +52,7 @@ class ReviewGate(unittest.TestCase):
             self.assertEqual(result['issues'], ['本地合成证据条目第2项'])
             self.assertFalse(result['passed'])
             event = self.fixture.events()[-1]
+            self.assertEqual((event['state'], event['reasonCode']), ('failed', 'review'))
             self.assertEqual(event['reviewerScore'], 100 - init['rubric']['weights'][2])
             self.assertFalse(event['reviewerPassed'])
             self.assertNotIn('本地合成证据', json.dumps(event, ensure_ascii=False))
@@ -73,6 +76,7 @@ class ReviewGate(unittest.TestCase):
                                 (2, dict(file='prd.md', review=samples.REVIEW))]:
                 pending = self.act('submit', **args)
                 self.assertEqual((pending['stage'], pending['reason']), (stage, 'review'))
+                self.assertNotIn('reviewerScore', self.fixture.events()[-1])
                 with self.assertRaises(ValueError):
                     self.act('approve', decision='不能越过评审')
                 with self.assertRaises(ValueError):
@@ -87,6 +91,11 @@ class ReviewGate(unittest.TestCase):
                 gate = self.act('review', response=response)
                 self.assertEqual((gate['stage'], gate['reason']), (stage, 'approval'))
                 self.assertTrue(gate['independent_review']['passed'])
+                event = self.fixture.events()[-1]
+                self.assertEqual((event['state'], event['reasonCode']), ('waiting', 'approval'))
+                self.assertEqual(event['reviewerScore'], gate['independent_review']['score'])
+                self.assertIs(event['reviewerPassed'], True)
+                self.assertNotIn('quality', event)
                 self.assertEqual(upload.call_count, stage - 1)
                 with self.assertRaises(ValueError):
                     self.act('review', response=response)
@@ -94,6 +103,25 @@ class ReviewGate(unittest.TestCase):
                 accepted = self.act('approve', decision='合成用户确认当前版')
                 self.assertEqual(accepted['stage'], stage + 1)
                 self.assertEqual(upload.call_count, stage)
+
+    def test_user_rejection_retains_review_and_returns_to_requirements(self):
+        self.fixture.start()
+        self.run_id = self.fixture.run_id
+        self.fixture.act('submit', file='prd.md', html='demo.html')
+        self.act('approve', decision='用户确认本版需求')
+        self.fixture.act('submit', file='prd.md', review=samples.REVIEW)
+        decision = '用户希望调整原型的按钮位置'
+        retry = self.act('reject', decision=decision)
+        event, fresh = self.fixture.events()[-2:]
+        self.assertEqual((event['stage'], event['state'], event['reasonCode']), (2, 'failed', 'rejected'))
+        self.assertEqual(event['reviewerScore'], 100)
+        self.assertIs(event['reviewerPassed'], True)
+        self.assertNotIn(decision, json.dumps(self.fixture.events(), ensure_ascii=False))
+        self.assertEqual(retry['history'][-2]['reason'], 'rejected')
+        self.assertEqual((fresh['stage'], fresh['attempt'], fresh['state']), (1, 2, 'running'))
+        self.assertNotIn('reviewerScore', fresh)
+        with self.assertRaises(ValueError):
+            self.act('fail', reason='rejected')
 
     def test_opted_in_legacy_run_rechecks_implementation_at_review(self):
         # Existing sessions may acquire the review requirement at the current stage.
@@ -124,6 +152,7 @@ class ReviewGate(unittest.TestCase):
         self.assertEqual(report['reason'], 'review')
         release = self.act('review', response=self.response(report))
         self.assertEqual((release['stage'], release['reason']), (7, 'approval'))
+        self.assertNotIn('reviewerScore', self.fixture.events()[-1])
         self.act('skip', decision='本地合成验收')
         with patch('artifacts.archive_stage', return_value={'status': 'disabled'}) as upload:
             archive = self.act('submit', file='report.md', knowledge=samples.VERIFIED)
@@ -132,4 +161,6 @@ class ReviewGate(unittest.TestCase):
             upload.assert_not_called()
             complete = self.act('review', response=self.response(archive))
             self.assertEqual(complete['state'], 'completed')
+            with self.assertRaises(ValueError):
+                self.act('revise', decision='已归档的任务不能重新打开')
             upload.assert_called_once()

@@ -143,15 +143,24 @@ class Service:
             raise RuntimeError('Review existing evaluation rule before publishing: ' + name)
         print('verified', name, flush=True)
 
+    @staticmethod
+    def trace_id(session,project,run):
+        return hashlib.sha256((session + ':' + project + ':' + run).encode()).hexdigest()[:32]
+
+    @staticmethod
+    def span_id(key):
+        return uuid.uuid5(uuid.NAMESPACE_URL,key).hex[:16]
+
     def observe(self, event):
         p = event['payload']
-        if event.get('skill') != 'buildflow' or p['kind'] not in ('stage', 'usage'):
+        if event.get('skill') != 'buildflow' or p['kind'] not in ('stage', 'usage', 'artifact'):
             return
         stage_name(p['stage'])
         usage = p['kind'] == 'usage'
-        state = 'usage' if usage else p['state']
+        artifact = p['kind']=='artifact'
+        state = 'artifact' if artifact else 'usage' if usage else p['state']
         terminal = state in ('failed', 'done', 'completed')
-        if not usage and not terminal and state not in ('running', 'waiting', 'skipped'):
+        if not usage and not artifact and not terminal and state not in ('running', 'waiting', 'skipped', 'superseded'):
             raise ValueError('Invalid state')
         run = event['run']
         if not re.fullmatch('[0-9a-f]{32}', run):
@@ -159,18 +168,22 @@ class Service:
         session = p.get('sessionId')
         if not isinstance(session,str) or not re.fullmatch('bf-[a-f0-9]{32}',session):
             raise ValueError('Missing scoped Codex session')
-        trace = hashlib.sha256((session + ':' + p['project'] + ':' + run).encode()).hexdigest()[:32]
+        trace = self.trace_id(session,p['project'],run)
+        root_id = self.span_id(trace + ':execution')
+        attempt_id = self.span_id(f"{trace}:stage:{p['stage']}:{p['attempt']}")
         span_key = trace + ':' + str(event['seq'])
         md = {field: p[field] for field in ('stage', 'attempt', 'tokens', 'elapsedMs', 'quality', 'checks',
-                                            'skillVersion', 'promptVersion', 'rubricVersion', 'rootVersion','reviewerScore')
+                                            'skillVersion', 'promptVersion', 'rubricVersion', 'rootVersion','reviewerScore','reviewerChecks','fromStage','fromAttempt')
               if type(p.get(field)) is int and p[field] >= 0}
+        if p.get('changeCode') in ('return','revision','retry','repeat'):
+            md['changeCode']=p['changeCode']
         if type(p.get('reviewerPassed')) is bool:md['reviewerPassed']=str(p['reviewerPassed']).lower()
         if p.get('product') in ('b','c'):
             md['product']=p['product']
         if p.get('mode') in ('quick', 'standard', 'professional'):
             md['mode'] = p['mode']
         if p.get('reasonCode') in ('approval', 'requirements', 'prototype', 'test', 'build', 'timeout',
-                                   'deployment', 'interrupted', 'review', 'dependency'):
+                                   'deployment', 'interrupted', 'review', 'dependency', 'rejected', 'revision'):
             md['reasonCode'] = p['reasonCode']
         end = event['occurred'] * 1000000
         start = end - md.get('elapsedMs', 0) * 1000000
@@ -178,21 +191,30 @@ class Service:
         def attr(key, value):
             return dict(key=key, value=dict(stringValue=str(value)))
 
-        def span(name, output, suffix=''):
-            attrs = [attr('langfuse.session.id', session), attr('langfuse.trace.name', 'BuildFlow'), attr('langfuse.observation.type', 'span'),
+        def span(name, output, suffix='', *, parent=attempt_id, identifier=None, begin=None, fields=None):
+            attrs = [attr('langfuse.session.id', session), attr('langfuse.trace.name', 'BuildFlow · '+run[:8]), attr('langfuse.observation.type', 'span'),
                      attr('langfuse.observation.output', output), attr('langfuse.trace.metadata.execution', run)]
-            attrs.extend(attr('langfuse.observation.metadata.' + key, value) for key, value in md.items())
-            return dict(traceId=trace, spanId=uuid.uuid5(uuid.NAMESPACE_URL, span_key + suffix).hex[:16],
-                        name=name, kind=1, startTimeUnixNano=str(start), endTimeUnixNano=str(end), attributes=attrs)
+            attrs.extend(attr('langfuse.observation.metadata.' + key, value) for key, value in (fields if fields is not None else md).items())
+            result=dict(traceId=trace,spanId=identifier or self.span_id(span_key+suffix),name=name,kind=1,
+                        startTimeUnixNano=str(start if begin is None else begin),endTimeUnixNano=str(end),attributes=attrs)
+            if parent:result['parentSpanId']=parent
+            if state=='failed' and name==OUTCOME:result['status']={'code':2,'message':md.get('reasonCode','failed')}
+            return result
 
-        if usage:
+        if artifact:
+            if (p.get('doc') not in ('prd','prototype','design','report','test','release','review','spec','code','notes')
+                    or p.get('sync') not in ('pending','failed','verified') or type(p.get('version'))!=int or p['version']<1):
+                raise ValueError('Invalid artifact reference')
+            fields={k:p[k] for k in ('stage','attempt','doc','version','sync')}
+            spans=[span('buildflow.artifact.version',p['sync'],begin=end,fields=fields)]
+        elif usage:
             if 'tokens' not in md:
                 raise ValueError('Invalid usage evidence')
             md = {k: md[k] for k in ('stage', 'attempt', 'tokens')}
             start = end
             spans = [span('buildflow.stage.usage', state)]
         else:
-            spans = [span(OUTCOME if terminal else 'buildflow.stage.transition', state)]
+            spans = [span(OUTCOME if terminal else 'buildflow.stage.transition', state,begin=start if terminal else end)]
         if terminal and 'quality' in md:
             if md['quality'] > 100 or md.get('checks', 0) > 15:
                 raise ValueError('Invalid quality evidence')
@@ -206,9 +228,26 @@ class Service:
                     raise ValueError('Invalid evaluation settings')
                 output = 'bfq:{}:{}:{}:{}:{}:{}:{}'.format(md['product'],md['stage'],md['quality'],md['checks'],
                                 ','.join(map(str,weights)),p['threshold'],md['rubricVersion'])
-            spans.append(span(observation, output, ':quality'))
+            spans.append(span(observation, output, ':quality',parent=spans[0]['spanId'],begin=end))
+        # Close the immutable parent only once, after its actual final timestamp is known.
+        if event.get('timeline') and (terminal or state in ('skipped','superseded')):
+            title=f"{p['stage']+1:02d} {STAGES[p['stage']]} · {p['attempt']}"
+            spans.append(span(title,state,parent=root_id,identifier=attempt_id))
+            if 'changeCode' in md:
+                spans.append(span('buildflow.stage.'+md['changeCode'],md['changeCode'],':change',begin=end))
+        if state=='completed' and 'runStarted' in event:
+            origin=event['runStarted']
+            if type(origin)!=int or not 0<origin<=event['occurred']:raise ValueError('Invalid execution time')
+            fields={'elapsedMs':event['occurred']-origin}
+            if 'tokens' in md:fields['tokens']=md['tokens']
+            spans.append(span('BuildFlow · '+run[:8],'completed',parent=None,identifier=root_id,
+                              begin=origin*1000000,fields=fields))
+        self.send_spans(spans)
+        return trace
+
+    def send_spans(self,spans):
         scope = dict(scope=dict(name='buildflow'), spans=spans)
-        resource = dict(attributes=[attr('service.name', 'buildflow')])
+        resource = dict(attributes=[dict(key='service.name',value=dict(stringValue='buildflow'))])
         result = self.call('otel/v1/traces', dict(resourceSpans=[dict(resource=resource, scopeSpans=[scope])]))
         if int(result.get('partialSuccess', {}).get('rejectedSpans', 0)):
             raise RuntimeError('Metrics unavailable')

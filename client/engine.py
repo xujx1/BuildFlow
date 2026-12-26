@@ -20,6 +20,8 @@ from resources import SECTIONS, STAGES, evaluate, resolve
 PRODUCTS = {'b': '企业业务 · 角色与权限', 'c': '个人体验 · 首次操作'}
 EVENT_RESOURCES = ('root_version', 'skill_version', 'prompt_version', 'rubric_version', 'rubric')
 PIN_FIELDS = EVENT_RESOURCES + ('source', 'digest', 'product')
+# Only a recorded user decision may reject a version or request a revision.
+FAIL_REASONS = tuple(reason for reason in flow.REASONS if reason not in ('rejected', 'revision'))
 
 
 def require(ok, message):
@@ -169,9 +171,13 @@ class Engine:
         self.step.update(state=state, reason=reason)
         args = dict(stage=self.stage, attempt=self.step['attempt'], state=state, reason=reason,
                     **self._event_resources(state))
+        if 'change_code' in self.step:
+            args.update({k: self.step[k] for k in ('from_stage', 'from_attempt', 'change_code')})
         independent = self.step.get('independent_review')
-        if independent and state in ('done', 'completed', 'failed'):
+        if independent:
             args.update(reviewer_score=independent['score'], reviewer_passed=independent['passed'])
+            if independent.get('checks'):
+                args['reviewer_checks'] = sum(1 << row['index'] for row in independent['checks'] if row['passed'])
         if evaluation:
             self.step['evaluation'] = evaluation
             args.update(quality=evaluation['score'], checks=evaluation['mask'])
@@ -185,6 +191,8 @@ class Engine:
 
     def _instructions(self, stage, remote=False):
         decisions = [q['answer'] for q in self.data['questions'] if q.get('answer')]
+        decisions.extend('用户追加或修订需求：' + s['requested_change']
+                         for s in self.data['steps'] if 'requested_change' in s)
         latest = {s['stage']: s for s in self.data['steps']}
         decisions.extend(s['decision'] for i, s in latest.items() if s.get('approved') and i <= stage)
         # Namespace depends on the selected service even when network access is disabled.
@@ -201,10 +209,13 @@ class Engine:
         self.step['resource'] = pin
         return result
 
-    def _enter(self, i):
+    def _enter(self, i, requested_change=None):
         steps = self.data['steps']
         attempt = 1 + sum(s['stage'] == i for s in steps)
         step = dict(stage=i, key=STAGES[i], attempt=attempt, state='new')
+        if requested_change:
+            step.update(requested_change=requested_change, change_code='revision',
+                        from_stage=self.stage, from_attempt=self.step['attempt'])
         steps.append(step)
         folder = self._folder(step)
         folder.mkdir(mode=0o700, exist_ok=True)
@@ -260,6 +271,8 @@ class Engine:
     def _advance(self):
         if not self.data['steps']:
             self._enter(0)
+        if self.step['state'] == 'superseded':
+            self._enter(1, self.data.pop('pending_revision'))
         if self.step['state'] == 'failed' and 'next_stage' in self.step:
             self._enter(self.step['next_stage'])
         if self.stage == 8 and self.step['state'] == 'running' and self.step.get('evaluation', {}).get('passed'):
@@ -559,7 +572,7 @@ class Engine:
     def _respond(self, action, decision=None, question=None, number=None, audience=None, reason=None):
         s, i = self.step, self.stage
         state = s['state']
-        if action in ('approve', 'reject', 'authorize', 'skip', 'answer'):
+        if action in ('approve', 'reject', 'revise', 'authorize', 'skip', 'answer'):
             decision = note(decision, 'decision')
         if action == 'ask':
             require(i == 1 and (state == 'running' or (state == 'waiting' and s['reason'] == 'requirements')),
@@ -585,7 +598,18 @@ class Engine:
                 self._finish()
             else:
                 s['next_stage'] = 1
-                self._emit('failed', 'review')
+                self._emit('failed', 'rejected')
+        elif action == 'revise':
+            require(1 <= i <= 7 and not any(
+                'deployment' in step or under(self._folder(step), 'receipt.json').exists()
+                for step in self.data['steps'] if step['stage'] == 7
+            ), 'Can only revise requirements before deployment in stages 1–7')
+            if state == 'failed':
+                self._enter(1, decision)
+            else:
+                # Persist the handoff with the outgoing event so resume can finish it exactly once.
+                self.data['pending_revision'] = decision
+                self._emit('superseded', 'revision')
         elif action in ('authorize', 'skip'):
             require(i == 7 and state == 'waiting' and s['reason'] == 'approval', 'No release decision pending')
             self._verify_code()
@@ -608,7 +632,7 @@ class Engine:
             else:
                 self._enter(5)
         elif action == 'fail':
-            require(state in ('running', 'waiting') and reason in flow.REASONS, 'Failure reason required')
+            require(state in ('running', 'waiting') and reason in FAIL_REASONS, 'Failure reason required')
             self._emit('failed', reason, self._evaluate(s))
         elif action == 'pause':
             require(state == 'running' and reason == 'interrupted', 'Pause only an active stage')
@@ -641,8 +665,9 @@ class Engine:
         view['review_required'] = d.get('review_required', False)
         view['knowledge_index']=d.get('knowledge_index',dict(status='disabled'))
         view['openspec'] = d.get('openspec', dict(status='disabled'))
-        view['history'] = [{k: step[k] for k in ('stage', 'attempt', 'state', 'sync', 'sync_error',
-                                                         'revision', 'review_request', 'independent_review')
+        view['history'] = [{k: step[k] for k in ('stage', 'attempt', 'state', 'reason', 'sync', 'sync_error',
+                                                 'revision', 'review_request', 'independent_review',
+                                                 'from_stage', 'from_attempt', 'change_code', 'requested_change')
                             if k in step} for step in d['steps']]
         view['pending_event'] = 'pending' in d
         if not d['steps']:
@@ -650,7 +675,8 @@ class Engine:
         s = self.step
         view.update({k: s[k] for k in ('stage', 'key', 'attempt', 'state', 'reason', 'red', 'green',
                                        'test', 'regression', 'changed', 'revision', 'review_request',
-                                       'independent_review') if k in s})
+                                       'independent_review', 'from_stage', 'from_attempt', 'change_code',
+                                       'requested_change') if k in s})
         if s['state'] == 'waiting' and s['reason'] == 'review':
             view['review_instruction'] = ('向独立的只读 Codex 子代理提供 review_request.packet，请其按固定评分规则逐项核实。'
                                           '将子代理的原始结构化结果保存到包内 response 指定的路径，再执行 '
@@ -734,7 +760,7 @@ def main(argv):
     start.add_argument('--category', choices=flow.CATEGORIES, default='site')
     start.add_argument('--previous')
     start.add_argument('--product', choices=PRODUCTS, default='c')
-    for name in ('status', 'resume', 'sync', 'ask', 'answer', 'submit', 'review', 'approve', 'reject', 'check',
+    for name in ('status', 'resume', 'sync', 'ask', 'answer', 'submit', 'review', 'approve', 'reject', 'revise', 'check',
                  'fail', 'retry', 'repair', 'pause', 'authorize', 'skip', 'usage'):
         cmd = subs.add_parser(name)
         cmd.add_argument('run')
@@ -742,7 +768,7 @@ def main(argv):
             cmd.add_argument('--response', required=True)
         if name == 'ask':
             cmd.add_argument('--question', required=True)
-        if name in ('approve', 'reject', 'answer', 'authorize', 'skip'):
+        if name in ('approve', 'reject', 'revise', 'answer', 'authorize', 'skip'):
             cmd.add_argument('--decision', required=True)
         if name == 'answer':
             cmd.add_argument('--number', type=int, required=True)
@@ -757,7 +783,7 @@ def main(argv):
             cmd.add_argument('--target', action='append')
             cmd.add_argument('--timeout', type=int, default=300)
         if name in ('pause', 'fail'):
-            cmd.add_argument('--reason', choices=flow.REASONS, required=True)
+            cmd.add_argument('--reason', choices=FAIL_REASONS, required=True)
         if name == 'usage':
             cmd.add_argument('--turn', required=True)
     split = argv.index('--') if '--' in argv else len(argv)

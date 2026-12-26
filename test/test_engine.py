@@ -330,6 +330,77 @@ class Acceptance(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, 'Red test file changed'):
             self.act('check', kind='green', argv=TEST)
 
+    def test_revision_from_release_starts_fresh_without_reusing_approvals(self):
+        self.code()
+        receipt = self.release()
+        original = self.engine.step.copy()
+        change = '追加需求，支持自定义增量并显示计算记录'
+        fresh = self.cli('revise', self.run_id, '--decision', change)
+        self.assertEqual((fresh['stage'], fresh['attempt'], fresh['state']), (1, 2, 'running'))
+        self.assertIn(change, fresh['prompt'])
+        self.assertNotIn(original['decision'], fresh['prompt'])
+        self.assertNotIn(change, json.dumps(self.events(), ensure_ascii=False))
+        self.assertEqual(self.events()[-2]['state'], 'superseded')
+        self.assertEqual(self.events()[-2]['reasonCode'], 'revision')
+        self.assertEqual(self.act('resume')['attempt'], 2)
+        self.assertEqual(self.engine.data['steps'][-2]['decision'], original['decision'])
+        with self.assertRaises(ValueError):
+            self.act('authorize', audience='private', decision='尚未重新确认')
+        with self.assertRaises(ValueError):
+            self.act('approve', decision='不能沿用旧版本')
+        gate = self.act('submit', file='prd.md', html='demo.html')
+        self.assertEqual(gate['reason'], 'approval')
+        for event in self.events()[-3:]:
+            self.assertEqual((event['fromStage'], event['fromAttempt'], event['changeCode']), (7, 1, 'revision'))
+        self.act('approve', decision='确认新版需求')
+        self.assertEqual(self.act('submit', file='prd.md', review=REVIEW)['reason'], 'approval')
+        self.assertEqual(self.act('approve', decision='确认新版原型')['stage'], 5)
+        with self.assertRaises(ValueError):
+            self.act('submit', file='prd.md', review=REVIEW, changed=['add.py'])
+        self.write('add.py', 'def inc(x):\n    return x\n')
+        self.green()
+        self.act('check', kind='test', argv=INTEGRATION)
+        release = self.act('submit', file='report.md', review=REVIEW)
+        self.assertEqual((release['stage'], release['attempt'], release['reason']), (7, 2, 'approval'))
+        self.assertNotIn(original['decision'], release['prompt'])
+        self.assertNotEqual(release['receipt']['path'], receipt['path'])
+        with self.assertRaises(ValueError):
+            self.act('submit', file='report.md', receipt=receipt['path'])
+
+    def test_revision_keeps_failed_attempt_and_questions(self):
+        self.start()
+        self.act('ask', question='自定义增量允许负数吗？')
+        self.act('answer', number=1, decision='允许负数')
+        self.act('ask', question='支持小数吗？')
+        failure = self.act('fail', reason='dependency')
+        before = self.events()
+        for action, fields in [('revise', dict(decision=' ')), ('fail', dict(reason='revision'))]:
+            with self.assertRaises(ValueError):
+                self.act(action, **fields)
+        fresh = self.act('revise', decision='提供输入校验提示')
+        self.assertEqual(self.events()[:-1], before)
+        self.assertEqual(fresh['history'][-2], failure['history'][-1])
+        self.assertEqual(fresh['questions'], failure['questions'])
+        self.assertEqual((fresh['attempt'], fresh['reason']), (2, 'requirements'))
+        self.assertEqual(self.events()[-1]['changeCode'], 'revision')
+        self.assertEqual(self.act('answer', number=2, decision='仅允许整数')['state'], 'running')
+        with self.assertRaises(ValueError):
+            self.act('fail', reason='revision')
+
+    def test_revision_resumes_once_after_interruption(self):
+        self.start()
+        gate = self.act('submit', file='prd.md', html='demo.html')
+        with patch.object(self.flow, 'stage', side_effect=OSError()):
+            with self.assertRaises(OSError):
+                self.act('revise', decision='支持撤销最近一次操作')
+        fresh = self.act('resume')
+        self.assertEqual((fresh['stage'], fresh['attempt']), (1, 2))
+        self.assertIn('支持撤销最近一次操作', fresh['prompt'])
+        self.assertEqual(self.events()[-2]['reviewerScore'], gate['independent_review']['score'])
+        self.assertNotIn('reviewerScore', self.events()[-1])
+        self.assertEqual(self.act('resume')['attempt'], 2)
+        self.assertEqual(sum(e['state'] == 'superseded' for e in self.events()), 1)
+
     def test_unanswered_items_survive_retry(self):
         self.start()
         self.act('ask', question='是否允许负数？')
@@ -477,13 +548,20 @@ class Acceptance(unittest.TestCase):
                         dict(version=True), dict(version='')]:
             with self.assertRaises(ValueError):
                 submit(spec['path'], **changed)
+        self.write(spec['path'], json.dumps(sample))
+        with self.assertRaises(ValueError):
+            self.act('revise', decision='已有部署回执')
         self.assertEqual(submit(spec['path'])['stage'], 8)
+        with self.assertRaises(ValueError):
+            self.act('revise', decision='已进入归档')
 
         # Drift after a genuine state transition blocks completion. Repair must rerun 5, 6 and 7.
         self.write('add.py', 'def inc(x):\n    return x\n')
         with self.assertRaisesRegex(ValueError, 'Implementation changed'):
             self.act('submit', file='report.md', knowledge=VERIFIED)
         self.assertEqual(self.act('repair')['stage'], 5)
+        with self.assertRaises(ValueError):
+            self.act('revise', decision='已经发布后修复')
         retry = self.release()
         self.assertEqual(retry['binding']['attempt'], 2)
         with self.assertRaisesRegex(ValueError, 'receipt.json'):

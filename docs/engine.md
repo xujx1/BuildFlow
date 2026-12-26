@@ -85,7 +85,13 @@ approve RUN --decision "用户已确认当前交互版本"
 
 以上每条决定都要有真实用户依据。使用项目内自包含的交互页面。默认离线渲染预览图，也可加 `--preview preview.png` 提供真实预览。展示本轮 documents 中的 PRD、HTML 和预览。用 `python3 -B client/artifacts.py preview --root . --run RUN --attempt 1` 可在本机查看指定轮次的原型。详情见[阶段资料](artifacts.md)。
 
-提交后按文件摘要锁定待确认版本。若改动文件，原确认会被拒绝。用户要求修改 PRD 或原型时用 `reject RUN --decision "修改理由"` 返回需求并保留历史。确认需求不会自动批准交互版本或发布。
+提交后按文件摘要锁定待确认版本。文件变化后，需要重新提交。独立评审通过时，待确认事件显示评审分数和通过标记。用户否决待确认的 PRD 或原型时，用 `reject RUN --decision "修改理由"` 返回需求。该轮保留独立评审结果，失败原因记为 `rejected`。独立评审未通过的失败原因是 `review`。
+
+### 发布前追加或修订需求
+
+用户明确追加或修改需求时，在同一次执行的第 1 至 7 阶段使用 `revise RUN --decision "增加撤销上一步操作的功能"`。先确认尚未部署。任一发布轮次已记录部署或已有 receipt.json 时，引擎拒绝修订。引擎无法判断未登记的外部部署。已交付后用 `start --previous 上轮ID` 开始新迭代。
+
+执行中或等待中的旧轮次标为 `superseded`，原因是 `revision`。已失败的轮次保留原失败原因。新需求轮次用 `fromStage`、`fromAttempt` 和 `changeCode=revision` 标明来源，变更说明 `requested_change` 只留本机。已记录的问答和决定保留，未答问题仍需澄清。新版本需重新提交、独立评审、确认需求和原型、执行测试并取得本版发布授权。
 
 ### 测试、审查和修复
 
