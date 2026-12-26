@@ -3,9 +3,9 @@ import {readFileSync,existsSync,mkdirSync} from 'node:fs'
 import {database} from './sqlite.mjs'
 import {digest} from './api.mjs'
 import worker from './worker.mjs'
-export async function listen(db,port=0,key='',docs=[]){
+export async function listen(db,port=0,key='',docs=[],project='BuildFlow'){
  const env={DB:db,BF_OWNER:'loopback',BF_DOCS:JSON.stringify(docs),
-  BF_DEVICES:JSON.stringify(key?{[await digest(key)]:{owner:'primary',project:'BuildFlow',device:'Local-Codex',skill:'buildflow'}}:{})}
+  BF_DEVICES:JSON.stringify(key?{[await digest(key)]:{owner:'primary',project,device:'Local-Codex',skill:'buildflow'}}:{})}
  const server=createServer(async(req,res)=>{
   try{
    const host='127.0.0.1:'+server.address().port
