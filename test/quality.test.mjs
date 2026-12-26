@@ -99,3 +99,33 @@ test('signoff cannot bypass a rejection, or be added to a closed execution',asyn
  await step(8,'completed')
  await write({...mark,ref:'4'.repeat(32),attempt:2},8000,409)
 })
+test('project handbook is versioned independently of demand runs',async t=>{
+ const DB=database(':memory:'),env={DB,BF_PRIVATE_SITE_HOST:'test.chatgpt.site'}
+ t.after(()=>DB.close())
+ const endpoint='https://test.chatgpt.site/v1/'
+ const save=(version,extra={})=>api(new Request(endpoint+'events',{method:'POST',headers:{'content-type':'application/json'},
+  body:JSON.stringify({run:'@baseline-c',seq:version,skill:'buildflow',occurred:version,
+   payload:{kind:'baseline',project:'Demo',product:'c',summary:'项目知识库的架构和数据存储说明',url:'https://my.feishu.cn/docx/'+'a'.repeat(18),...extra}})}),env)
+ const get=async path=>(await api(new Request(endpoint+path),env,'primary')).json()
+ assert.equal((await save(1,{url:'https://example.invalid'})).status,400)
+ assert.equal((await save(1,{product:'b'})).status,400)
+ assert.equal((await save(1)).status,201)
+ assert.equal((await save(1)).status,200)
+ assert.equal((await save(2)).status,201)
+ assert.equal((await get('runs?project=Demo')).runs.length,0)
+ assert.equal((await get('knowledge?project=Demo&product=b')).entries.length,0)
+ assert.deepEqual((await get('knowledge?project=Demo')).entries.map(k=>[k.kind,k.version]),[['baseline',2],['baseline',1]])
+})
+test('returns use source verdicts and preserve multiple retries without duplicating transitions',async t=>{
+ const {step,row}=await setup(t)
+ await step(2,'failed',{decision:'rejected',reasonCode:'rejected'})
+ const back={attempt:2,changeCode:'return',fromStage:2,fromAttempt:1}
+ await step(1,'running',back)
+ await step(1,'failed',{...back,reasonCode:'review',reviewerPassed:false,reviewerScore:75})
+ await step(1,'done',{attempt:3,changeCode:'retry',fromStage:1,fromAttempt:2})
+ await step(6,'failed',{reasonCode:'test'})
+ await step(5,'running',{attempt:2,fromStage:6,fromAttempt:1,changeCode:'return'})
+ await step(6,'done',{attempt:2,fromStage:5,fromAttempt:2,changeCode:'repeat'})
+ assert.deepEqual((await row()).returns.map(x=>[x.fromStage,x.stage,x.attempt,x.source,x.reasonCode]),
+  [[2,1,2,'human','rejected'],[1,1,3,'ai','review'],[6,5,2,'unknown','test']])
+})

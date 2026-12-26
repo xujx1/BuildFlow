@@ -25,12 +25,11 @@ a{text-decoration:none}.demo{display:inline-flex;align-items:center} .stats{grid
 .demand-name>.square{flex:none}.demand-name b,.demand-name small{display:block;overflow-wrap:anywhere}
 .demand-name small{margin-top:5px}
 .demand-entry time,.demand-entry>svg{color:var(--mut);font-size:13px}
-.demand-elapsed,.run-select{font-variant-numeric:tabular-nums}
+.demand-elapsed{font-variant-numeric:tabular-nums}
 .demand-elapsed small{display:none}
 .demand-progress{font-size:13px}.demand-progress>div{display:flex;gap:4px;margin-top:9px;max-width:265px}
 .demand-progress i{height:5px;border-radius:6px;flex:1;background:var(--color)}
 .breadcrumb{margin-bottom:15px}.demand-back{font-size:15px;font-weight:600}
-select.ctrl.run-select{max-width:325px;font-size:13px}
 .demand-project{color:#405671;overflow-wrap:anywhere;font-weight:550}
 @media(max-width:1040px){
  .demand-grid{gap:10px;padding-inline:14px;grid-template-columns:minmax(148px,1.9fr) minmax(65px,.8fr) 73px minmax(88px,1fr) 72px 102px 15px}
@@ -63,7 +62,6 @@ select.ctrl.run-select{max-width:325px;font-size:13px}
 
 .breadcrumb{justify-content:flex-start;gap:12px;flex-wrap:wrap}
 .breadcrumb small{overflow-wrap:anywhere}
-.breadcrumb .run-select{margin-left:auto}
 .demand-title h1{font-size:clamp(19px,2vw,24px);line-height:1.45;overflow-wrap:anywhere;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden}
 .run-summary,.trace-links,.phase-state{display:flex;align-items:center;gap:8px 18px;flex-wrap:wrap;font-size:14px;color:var(--mut);font-variant-numeric:tabular-nums}
 .run-summary{margin:12px 0 18px}
@@ -86,9 +84,14 @@ select.ctrl.run-select{max-width:325px;font-size:13px}
 @media(max-width:720px){
  .breadcrumb{gap:8px;justify-content:space-between}
  .breadcrumb small{font-size:12px}
- .breadcrumb select.run-select{margin:0;flex:1 0 100%;max-width:100%}
  .run-summary,.trace-links{gap:8px 12px;font-size:13px}
  .trace-links{margin-left:0}
  .demand-name small{font-size:12px}
  .node-review th,.node-review td{font-size:12px;padding:8px 4px}
 }
+.kb-head{display:flex;align-items:center;gap:8px 14px;flex-wrap:wrap}
+.kb-head small{color:#007665;background:#effaf7;padding:4px 8px;border-radius:6px}
+.kb-head b{font-size:16px;overflow-wrap:anywhere}
+.kb-row summary{font-size:13px;cursor:pointer;color:#007665;margin-top:13px}
+.kb-row details .kb-note{border-top:1px solid var(--line);margin-top:10px;padding-top:2px}
+.kb-note b,.kb-note button,.kb-note a{font-size:14px}

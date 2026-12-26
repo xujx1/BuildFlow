@@ -43,6 +43,6 @@ function qualityReport(){
  ${reportTable(['日期','执行','自动均分','调整后均分','签收均分','通过率','已报 Token','已报费用 · USD'],trend)}
  <p class="minor">首稿仅统计第一轮中明确接受或拒绝的产物。覆盖率按有执行结果的验收点计算，分母仅含已登记的验收点。用量与费用只累加已上报数据，未采集的值不参与均分。</p></section>`
 }
-function recordsPanel(){
- return `<div class="qSwitch"><button class="ctrl" onclick="analysisOpen=!analysisOpen;applyFilters()">${analysisOpen?'执行明细':'质量趋势'}</button></div>`+(analysisOpen?qualityReport():runTable())
+function qualityPanel(){
+ return `<div class="qSwitch"><button class="ctrl" onclick="analysisOpen=!analysisOpen;applyFilters()">${analysisOpen?'收起质量趋势':'质量趋势'}</button></div>`+(analysisOpen?qualityReport():'')
 }

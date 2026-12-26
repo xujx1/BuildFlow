@@ -1,6 +1,6 @@
 import React,{useState,useMemo,useRef,useEffect} from 'react'
 import {createRoot} from 'react-dom/client'
-import {ReactFlow,Background,Handle,MarkerType,Position,ReactFlowProvider,useReactFlow,useViewport} from '@xyflow/react'
+import {ReactFlow,ViewportPortal,Background,Handle,MarkerType,Position,ReactFlowProvider,useReactFlow,useViewport} from '@xyflow/react'
 import '@xyflow/react/dist/style.css'
 import './flow.css'
 
@@ -75,7 +75,50 @@ function Actions({reset,wide,toggle}){
  {btn(wide?'退出大图':'展开大图',wide?'shrink':'expand',toggle)}
  </div>
 }
-function Canvas({item,wide,toggle}){
+// Route return arrows in the gutters, independently of the forward connectors.
+function returnPath(a,b){
+ const x=a.position.x+a.width/2,y=a.position.y
+ const u=b.position.x+b.width/2,v=b.position.y
+ if(a===b)return `M${x-22} ${y} c0 -24 44 -24 44 -3`
+ if(Math.abs(y-v)<a.height/2)return `M${x+22} ${y} v-18 H${u-22} V${v-2}`
+ const dir=y>v?-1:1
+ const start=y+(dir>0?a.height:0),end=v+(dir<0?b.height:0)
+ if(Math.abs(x-u)<a.width/2)return `M${x-30} ${start} V${end-dir*2}`
+ const lane=start+dir*12,exit=end-dir*12
+ const left=Math.min(a.position.x,b.position.x)-10
+ return `M${x-16} ${start} V${lane} H${left} V${exit} H${u-16} V${end-dir*3}`
+}
+function ReturnPaths({nodes,items}){
+ return <ViewportPortal><svg className="bf-loops" width="1" height="1" aria-hidden="true">
+ {['human','ai','unknown'].map(source=><marker key={source} id={'arrow-'+source} viewBox="0 0 10 10" refX="9" refY="5" markerWidth="5" markerHeight="5" orient="auto">
+  <path className={'bf-'+source} fill="currentColor" d="M0 0L10 5L0 10Z"/>
+ </marker>)}
+ {items.map((e,i)=><path key={i} className={'bf-return bf-'+e.source} d={returnPath(nodes[e.fromStage],nodes[e.stage])}
+  fill="none" stroke="currentColor" strokeWidth="2.4" strokeDasharray="6 4" markerEnd={'url(#arrow-'+e.source+')'}/>)}
+ </svg></ViewportPortal>
+}
+function History({item,visible,toggle}){
+ const {rows,returns}=item
+ const selected=useRef(null)
+ useEffect(()=>{const btn=selected.current;if(btn)btn.parentElement.scrollLeft=Math.max(0,btn.offsetLeft-6)},[item.key])
+ if(rows.length<2&&!returns.length)return null
+ return <div className="bf-history">
+  <div className="bf-switch">
+  {rows.length>1&&<div className="bf-runs" aria-label="切换执行">{rows.map((r,i)=>
+   <button key={i} ref={r.selected?selected:null} aria-pressed={r.selected} onClick={r.choose} disabled={r.selected}>
+    {r.name}{!r.selected&&r.count?' · 回退 '+r.count:''}<small>{r.time}</small>
+   </button>)}</div>}
+  {returns.length>0&&<button className="bf-toggle" aria-expanded={visible} onClick={toggle}>↶ 回退路径 · {returns.length} {visible?'⌃':'⌄'}</button>}
+  </div>
+  {visible&&<div className="bf-reasons">{returns.map((r,i)=>
+   <div key={i} className={'bf-'+r.source}>
+    <strong>{r.sourceLabel}</strong><span>{r.cause}{r.inferred?'（路径按顺序推断）':''}</span>
+    <button title="查看退回前的节点" onClick={()=>item.stage(r.fromStage,r.fromAttempt)}>{r.fromLabel}</button> →
+    <button title="查看重做的节点" onClick={()=>item.stage(r.stage,r.attempt)}>{r.toLabel}</button>
+   </div>)}</div>}
+ </div>
+}
+function Canvas({item,wide,toggle,visible}){
  const container=useRef(null),places=useRef({})
  const [width,setWidth]=useState(0)
  const [epoch,setEpoch]=useState(0)
@@ -92,12 +135,12 @@ function Canvas({item,wide,toggle}){
  },[dense,mobile])
  useEffect(()=>{
   if(!width)return
-  const handle=requestAnimationFrame(()=>flow.fitView({...preferred,padding:mobile?{top:'15px',bottom:'58px',left:'3%',right:'3%'}:preferred.padding}))
+  const handle=requestAnimationFrame(()=>flow.fitView({...preferred,padding:mobile?{top:'22px',bottom:'58px',left:'3%',right:'3%'}:preferred.padding}))
   return ()=>cancelAnimationFrame(handle)
  },[width,wide,epoch])
  const graph=useMemo(()=>layout(item.stages,dense,mobile,positions),[item,dense,mobile,positions])
  return <div className="bf-canvas" ref={container}>
- {width>0&&<ReactFlow {...graph} nodeTypes={types} fitView fitViewOptions={{...preferred,padding:mobile?{top:'15px',bottom:'58px',left:'3%',right:'3%'}:preferred.padding}} minZoom={0.32} maxZoom={2}
+ {width>0&&<ReactFlow {...graph} nodeTypes={types} fitView fitViewOptions={{...preferred,padding:mobile?{top:'22px',bottom:'58px',left:'3%',right:'3%'}:preferred.padding}} minZoom={0.32} maxZoom={2}
   nodesConnectable={false} edgesFocusable={false} edgesReconnectable={false} deleteKeyCode={null} zoomOnDoubleClick={false}
   zoomOnScroll={false} preventScrolling={false} panOnDrag={true} nodeClickDistance={5}
   onNodeDragStop={(_,node)=>{places.current[node.id]=node.position;setPositions({...places.current})}}
@@ -108,6 +151,7 @@ function Canvas({item,wide,toggle}){
   onNodeClick={(_,node)=>item.stage(+node.id)}
   onKeyDown={e=>{const node=e.target.closest('.react-flow__node');if(node&&['Enter',' '].includes(e.key)){e.preventDefault();item.stage(+node.dataset.id)}}}
   attributionPosition="bottom-left">
+  {visible&&<ReturnPaths nodes={graph.nodes} items={item.returns}/>}
   <Background color="#cdd7e4" gap={18} size={1.1}/>
   <Actions wide={wide} toggle={toggle} reset={()=>{places.current={};setPositions({});setEpoch(e=>e+1)}}/>
  </ReactFlow>}
@@ -115,6 +159,7 @@ function Canvas({item,wide,toggle}){
 }
 function Board({item}){
  const [wide,setWide]=useState(false)
+ const [visible,setVisible]=useState(false)
  const focus=item.stages[item.index]
  useEffect(()=>{
   if(!wide)return
@@ -136,7 +181,8 @@ function Board({item}){
    <span>需求 Token <b>{item.tokens}</b></span>
   </div>
  </div>}
- <ReactFlowProvider><Canvas item={item} wide={wide} toggle={()=>setWide(!wide)}/></ReactFlowProvider>
+ {item.inline&&<History item={item} visible={visible} toggle={()=>setVisible(!visible)}/>}
+ <ReactFlowProvider><Canvas item={item} visible={visible} wide={wide} toggle={()=>setWide(!wide)}/></ReactFlowProvider>
  <div className="bf-help"><span><Icon symbol="doc" size={15}/>点击节点查看轮次和资料</span>{!item.inline&&<span>最近上报 {item.time}</span>}</div>
  </section>
 }

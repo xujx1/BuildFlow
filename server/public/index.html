@@ -250,7 +250,7 @@ const go=(i,s=-1,d=-1)=>{
 function change(k,v){if(k==='proj'){lookup={};proj=v;period=0;query='';filter=-1;device=-1;kbQuery='';kbProduct='';}if(k==='period')period=v+1;if(k==='filter')filter=v;if(k==='device')device=v;render()}
 function header(){
 bar.innerHTML=`<div class="flex"><button class="logo" onclick="period=0;go(0)"><svg width="32" height="32" viewBox="0 0 32 32" aria-hidden="true"><path d="M2 8 16 1l14 7-14 7z" fill="#0db896"/><path d="m2 12 14 7 14-7v6l-14 7-14-7z" fill="#008b78"/><path d="m2 22 14 7 14-7v3l-14 7-14-7z" fill="#164d50"/></svg>BuildFlow</button>
-<nav>${['执行概览','执行记录','项目知识库'].map((n,i)=>`<button class="navbtn ${tab===i?'active':''}" onclick="go(${i})">${I(['grid','list','book'][i])}${n}</button>`).join('')}</nav></div>
+<nav>${[0,2].map(i=>`<button class="navbtn ${tab===i?'active':''}" onclick="go(${i})">${I(['grid','list','book'][i])}${i?'项目知识库':'执行概览'}</button>`).join('')}</nav></div>
 <div class="flex"><button class="demo" onclick="info()">${I('info',15)}演示数据</button><span class="sep"></span><span class="avatar">X</span></div>`}
 const filters=()=>`<label class="select">${I('folder',16)}${projects[proj][0]}${I('down',14)}<select aria-label="切换项目" onchange="change('proj',+this.value)">${projects.map((p,i)=>`<option value="${i}" ${i===proj?'selected':''}>${p[0]}</option>`).join('')}</select></label>`+select('period','date',['今天','近 7 天'],period-1)
 const replayButton=()=>`<button title="每 5 秒模拟一次设备上报" class="ctrl" onclick="replay()">${I(playing?'pause':'play',15)}${playing?'暂停回放':seconds>=60?'重新回放':'模拟回放'}</button>`

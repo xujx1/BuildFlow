@@ -19,6 +19,10 @@ function assessment(p){
  }
  return false
 }
+const knowledgeFields=p=>
+  ['b','c'].includes(p.product)&&typeof p.summary==='string'&&p.summary.trim().length>=10&&p.summary.length<=480&&
+  !/[\x00-\x1f\x7f<>\x60/\\@]|https?:|bearer |(?:sk|pk)-lf-|gh[pousr]_|token\s*[=:]|secret[_ ]?key|password|[A-Za-z0-9_-]{32}/i.test(p.summary)&&
+  typeof p.url==='string'&&/^https:\/\/my\.feishu\.cn\/docx\/[a-zA-Z0-9]{16,50}$/.test(p.url)
 function valid(e,project){
  if(!only(e,'run seq occurred payload skill sessionTitle')||e.skill!=='buildflow'||!int(e.seq,1)||!int(e.occurred,1)||e.occurred>Date.now()+300000)return false
  const p=e.payload
@@ -26,6 +30,7 @@ function valid(e,project){
  if(p.kind==='trace')return only(p,'kind project sessionId traceId')&&
   typeof e.run==='string'&&/^[a-f0-9]{32}$/.test(e.run)&&typeof p.sessionId==='string'&&/^bf-[a-f0-9]{32}$/.test(p.sessionId)&&
   typeof p.traceId==='string'&&/^[a-f0-9]{32}$/.test(p.traceId)
+ if(p.kind==='baseline')return e.run==='@baseline-'+p.product&&only(p,'project kind product summary url')&&knowledgeFields(p)
  if(p.kind==='heartbeat')return e.run==='@heartbeat'&&only(p,'project kind')
  if(!id(e.run)||!int(p.stage)||p.stage>8||!int(p.attempt,1))return false
  if(p.sessionId!==undefined&&(typeof p.sessionId!=='string'||!/^bf-[0-9a-f]{32}$/.test(p.sessionId)))return false
@@ -39,9 +44,7 @@ function valid(e,project){
   p.source===['setup','requirements','prototype','design','cases','implementation','validation','deployment','archive'][p.stage]&&
   typeof p.revision==='string'&&/^[a-f0-9]{40}$/.test(p.revision)&&int(p.committed,1)&&p.committed<=Date.now()+300000
  if(p.kind==='knowledge')return only(p,'kind project stage attempt product summary url')&&p.stage===8&&
-  ['b','c'].includes(p.product)&&typeof p.summary==='string'&&p.summary.trim().length>=10&&p.summary.length<=480&&
-  !/[\x00-\x1f\x7f<>\x60/\\@]|https?:|bearer |(?:sk|pk)-lf-|gh[pousr]_|token\s*[=:]|secret[_ ]?key|password|[A-Za-z0-9_-]{32}/i.test(p.summary)&&
-  typeof p.url==='string'&&/^https:\/\/my\.feishu\.cn\/docx\/[a-zA-Z0-9]{16,50}$/.test(p.url)
+  knowledgeFields(p)
  if(p.kind==='artifact')return only(p,'kind project stage attempt doc version sync url')&&
   ['prd','prototype','design','report','test','release','review','spec','code','notes'].includes(p.doc)&&int(p.version,1)&&
   (p.sync==='verified'?typeof p.url==='string'&&/^https:\/\/[a-z0-9-]+\.feishu\.cn\/docx\/[a-zA-Z0-9]{16,50}$/.test(p.url):
@@ -122,7 +125,8 @@ async function write(req,env){
  // ':' cannot occur in a wire run ID. Continue existing unprefixed runs in place.
  const legacy=await env.DB.prepare("SELECT 1 FROM events WHERE owner=? AND device=? AND run=? AND json_extract(payload,'$.project')=? LIMIT 1")
   .bind(auth.owner,auth.device,e.run,auth.project).first()
- const pk=[auth.owner,auth.device,legacy?e.run:auth.project+':'+e.run,e.seq]
+ const storageDevice=e.payload.kind==='baseline'?'@project':auth.device
+ const pk=[auth.owner,storageDevice,legacy?e.run:auth.project+':'+e.run,e.seq]
  if(e.payload.kind==='assessment'){
   const p=e.payload
   const exists=async(stage,attempt)=>env.DB.prepare(`SELECT json_extract(payload,'$.reviewerScore') AS score FROM events WHERE owner=? AND device=? AND run=? AND seq<?
@@ -175,7 +179,7 @@ async function write(req,env){
 const summary=`WITH raw AS MATERIALIZED (
  SELECT owner,device,substr(run,instr(run,':')+1) run,seq,occurred,payload,json_extract(payload,'$.attempt') attempt,json_extract(payload,'$.kind') kind,
  json_extract(payload,'$.stage') stage,json_extract(payload,'$.state') state
- FROM events WHERE owner=? AND json_extract(payload,'$.project')=? AND substr(run,instr(run,':')+1)!='@heartbeat'
+ FROM events WHERE owner=? AND json_extract(payload,'$.project')=? AND device!='@project' AND substr(run,instr(run,':')+1)!='@heartbeat'
 ), aggregate_runs AS (
  SELECT device,run,max(seq)-count(*) missing,
  min(CASE WHEN kind='stage' THEN occurred END) started,
@@ -211,6 +215,26 @@ async function present({origin,receipt,sessionCount,...r},base,clock){
  return {...r,steps:Object.fromEntries(Object.entries(r.stageStats).map(([i,p])=>[i,p.state])),evidence:r.evidence?r.evidence.split(',').map(Number):[],
    elapsedMs,asOf:end,traceId,traceUrl:linked?base+'/traces/'+traceId:null,sessionUrl:linked?base+'/sessions/'+r.sessionId:null}
 }
+function recordPath(row,p){
+ // State updates repeat the same transition. Index each attempt only once.
+ const key=p.stage+':'+p.attempt
+ const seen=row.history.has(key)
+ const prev=row.previousStep
+ const explicit=p.fromStage!=null
+ const fromStage=explicit?p.fromStage:prev?.stage,fromAttempt=explicit?p.fromAttempt:prev?.attempt
+ const prior=row.history.get(fromStage+':'+fromAttempt)
+ const backwards=fromStage>p.stage||fromStage===p.stage&&fromAttempt<p.attempt
+ if(!seen&&backwards&&(explicit||prior?.state==='failed'||prior?.state==='superseded')){
+  const changeCode=p.changeCode||(fromStage===p.stage?'retry':'return')
+  const request=['revision','addition'].includes(changeCode)
+  const reasonCode=request?changeCode:prior?.reasonCode
+  const source=request||prior?.decision==='rejected'||reasonCode==='rejected'?'human':
+   reasonCode==='review'&&prior?.reviewerPassed===false?'ai':'unknown'
+  row.returns.push({fromStage,fromAttempt,stage:p.stage,attempt:p.attempt,changeCode,source,reasonCode,inferred:!explicit})
+ }
+ row.history.set(key,p)
+ if(!seen)row.previousStep=p
+}
 async function read(url,env,owner){
  const db=env.DB
  const params=url.searchParams
@@ -236,16 +260,16 @@ async function read(url,env,owner){
   const product=params.get('product')||''
   const start=Number(params.get('cursor')||0)
   if(!int(start)||q.length>100||!['','b','c'].includes(product))return error(400)
-  const entries=await all(`SELECT substr(run,instr(run,':')+1) run,device,occurred,json_extract(payload,'$.summary') summary,
+  const entries=await all(`SELECT json_extract(payload,'$.kind') kind,seq version,substr(run,instr(run,':')+1) run,device,occurred,json_extract(payload,'$.summary') summary,
    json_extract(payload,'$.product') product,json_extract(payload,'$.url') url
    FROM events WHERE owner=? AND json_extract(payload,'$.project')=?
-   AND json_extract(payload,'$.kind')='knowledge' AND (?='' OR json_extract(payload,'$.product')=?)
+   AND json_extract(payload,'$.kind') IN ('knowledge','baseline') AND (?='' OR json_extract(payload,'$.product')=?)
    AND instr(lower(json_extract(payload,'$.summary')),?)>0
    ORDER BY occurred DESC,device,run LIMIT 101 OFFSET ?`,product,product,q,start)
   return send({entries:entries.slice(0,100),next:entries.length>100?start+100:null})
  }
  if(url.pathname==='/v1/devices'){
-  const ds=await all("SELECT device,max(received) received,max(CASE WHEN substr(run,instr(run,':')+1)='@heartbeat' THEN min(received,occurred) END) heartbeat FROM events WHERE owner=? AND json_extract(payload,'$.project')=? GROUP BY device")
+  const ds=await all("SELECT device,max(received) received,max(CASE WHEN substr(run,instr(run,':')+1)='@heartbeat' THEN min(received,occurred) END) heartbeat FROM events WHERE device!='@project' AND owner=? AND json_extract(payload,'$.project')=? GROUP BY device")
   return send({devices:ds.map(d=>({...d,online:d.heartbeat!=null&&Date.now()-d.heartbeat<90000}))})
  }
  const match=/^\/v1\/runs\/([\w-]+)\/([\w-]+)$/.exec(url.pathname)
@@ -269,7 +293,7 @@ async function read(url,env,owner){
  const rows=await all(sql+' ORDER BY occurred DESC,device,run LIMIT ? OFFSET ?',...args,limit+1,cursor)
  // Fetch attempts only for visible runs. Limit binds per batch for D1.
  const byRun=new Map(rows.map(row=>[row.device+':'+row.run,row]))
- for(const row of rows)Object.assign(row,{stageStats:{},signals:[],requirementVersion:1})
+ for(const row of rows)Object.assign(row,{stageStats:{},signals:[],returns:[],history:new Map(),requirementVersion:1})
  for(let offset=0;offset<rows.length;offset+=30){
   const batch=rows.slice(offset,offset+30)
   const marks=batch.map(()=>'(?,?,?)').join(',')
@@ -285,6 +309,7 @@ async function read(url,env,owner){
      requirementVersion:row.attemptVersions?.[p.stage+':'+p.attempt]??row.requirementVersion})
     continue
    }
+   recordPath(row,p)
    if(row.lastTime>e.occurred)row.clockError=true
    row.lastTime=e.occurred
    if(p.stage===1&&p.attempt>row.requirementVersion){
@@ -302,6 +327,8 @@ async function read(url,env,owner){
   }
  }
  for(const row of rows){
+  delete row.history
+  delete row.previousStep
   delete row.attemptVersions
   delete row.lastTime
   if(row.clockError||row.missing)for(const stage of Object.values(row.stageStats)){stage.started=null;delete stage.elapsedMs}
