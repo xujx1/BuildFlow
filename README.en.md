@@ -4,6 +4,18 @@ Follow a Codex request from setup to knowledge capture through nine stages. One 
 
 [中文](README.md) · [Operator guide](docs/distribution.md) · [Security](SECURITY.md) · [Notices](THIRD_PARTY.md)
 
+## Request list
+
+Each row represents a Codex thread. Filter by project, stage or status to see which requests need your attention. Both screenshots use synthetic data from the local demo.
+
+![Three requests in the local demo, one complete, one running and one awaiting confirmation](docs/images/requirements.png)
+
+## Request details
+
+Open the first request and select **执行顺序** (execution order). The orange dashed line shows a return from integration testing (S6) to coding (S5). The entry below the graph explains that the AI review failed. Select a node to inspect each round’s artifacts and scores.
+
+![Nine stages with a return from S6 to S5 after a failed AI review and a successful second round](docs/images/requirement-detail.png)
+
 ## Try locally on macOS
 
 Use Node.js 24 and Python 3.9+. Verify all three archives against the checksums received through a trusted channel. Extract each archive into a separate empty directory.
@@ -17,7 +29,7 @@ python3 scripts/bf.py doctor
 python3 scripts/bf.py demo
 ```
 
-Visit the printed loopback URL. Open the first sample request , click the execution order toggle and follow the dashed return from verification to coding. Click a node for the review and click outside to close. Ctrl+C clears the in-memory samples. The demo needs no account or network. The illustrated start page ships in the full archive only. The interface and workflow instructions are in Chinese.
+Visit the printed loopback URL to explore the sample requests. Ctrl+C clears the in-memory samples. The demo needs no account or network. The illustrated start page ships in the full archive only. The interface and workflow instructions are in Chinese.
 
 ## Install the local plugin
 

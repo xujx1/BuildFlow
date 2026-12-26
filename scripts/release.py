@@ -104,6 +104,8 @@ def main():
     plugin['README.md'] = source['README.md']
     plugin['README.en.md'] = source['README.en.md']
     plugin['docs/distribution.md'] = source['docs/distribution.md']
+    for key in ('docs/images/requirements.png', 'docs/images/requirement-detail.png'):
+        plugin[key] = source[key]
     full = dict(plugin)
     for key in ('CHANGELOG.md', 'CONTRIBUTING.md'):
         full[key] = source[key]

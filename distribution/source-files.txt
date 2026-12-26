@@ -42,6 +42,8 @@ distribution/index.html
 distribution/marketplace.json
 distribution/source-files.txt
 docs/distribution.md
+docs/images/requirement-detail.png
+docs/images/requirements.png
 docs/resources.md
 docs/rubrics.md
 docs/sql/001.sql

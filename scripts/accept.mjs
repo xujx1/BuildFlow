@@ -24,6 +24,14 @@ try{
   return join(dir,'BuildFlow')
  }
  const full=extract(''),plug=extract('-plugin'),src=extract('-source')
+ for(const dir of [full,plug,src]){
+  for(const name of ['README.md','README.en.md']){
+   const intro=readFileSync(join(dir,name),'utf8').split('```sh')[0]
+   const images=Array.from(intro.matchAll(/!\[[^\]]+\]\((docs\/images\/[\w-]+\.png)\)/g),m=>m[1])
+   assert.deepEqual(images,['docs/images/requirements.png','docs/images/requirement-detail.png'])
+   for(const path of images)assert.deepEqual(readFileSync(join(dir,path)),readFileSync(path))
+  }
+ }
  const source=readFileSync('distribution/source-files.txt','utf8').trim().split('\n')
  assert.deepEqual(cmd(src,'find','.','-type','f').trim().split('\n').map(p=>p.slice(2)).sort(),source.sort())
  for(const key of source) assert.deepEqual(readFileSync(join(src,key)),readFileSync(key),key)
