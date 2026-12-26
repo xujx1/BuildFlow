@@ -144,18 +144,30 @@ class Flow:
         fresh=self.append(run,validate(self,run,data))
         if fresh:self.kick(run)
         return fresh
-    def observe_usage(self,run,usage,turn=None):
+    def observe_usage(self,run,usage,turn=None,source='turn'):
+        if source not in ('host','turn'):raise ValueError('Invalid usage source')
         self.session(run)
         pair=[usage.get(k) for k in ['input_tokens','output_tokens']]
         if any(type(n)!=int or not 0<=n<2**40 for n in pair):raise ValueError('Invalid turn counters')
         event=self.latest(run)
         if not event:raise ValueError('No active stage')
         p=event['payload']
-        sample=dict(kind='usage',stage=p['stage'],attempt=p['attempt'],inputTokens=pair[0],outputTokens=pair[1])
+        sample=dict(kind='usage',usageSource=source,stage=p['stage'],attempt=p['attempt'],inputTokens=pair[0],outputTokens=pair[1])
         cost=usage.get('cost_micros')
         if cost is not None:
             if type(cost)!=int or not 0<=cost<2**53:raise ValueError('Invalid USD micro-units')
             sample['costMicros']=cost
+        else:
+            rates=usage.get('rates')
+            cached=usage.get('cached_input_tokens')
+            # Integer USD micros per million tokens. A partial tariff cannot price the turn.
+            if (isinstance(rates,dict) and rates.get('source') in ('provider','contract')
+                    and isinstance(usage.get('model'),str) and usage['model'].strip()
+                    and rates.get('model')==usage['model'] and type(cached)==int and 0<=cached<=pair[0]
+                    and all(type(rates.get(k))==int and 0<=rates[k]<2**53 for k in ('input','cached','output'))):
+                units=(pair[0]-cached)*rates['input']+cached*rates['cached']+pair[1]*rates['output']
+                estimate=(units+500000)//1000000
+                if estimate<2**53:sample.update(estimateMicros=estimate,rateSource=rates['source'])
         return self.append(run,sample,
                            (hashlib.sha256((turn or uuid.uuid4().hex).encode()).hexdigest(),sum(pair)))
     def record_knowledge(self,run,attempt,product,summary,url):
@@ -171,11 +183,26 @@ class Flow:
             p['url']=url
         self.append(run,p)
     def stage(self,run,stage,state,attempt=1,tokens=None,reason=None,revision=None,quality=None,checks=None,
-              product=None,skill_version=None,prompt_version=None,rubric_version=None,rubric=None,root_version=None,reviewer_score=None,reviewer_passed=None,reviewer_checks=None,from_stage=None,from_attempt=None,change_code=None,decision=None,requirement_version=None,release_version=None):
+              product=None,skill_version=None,prompt_version=None,rubric_version=None,rubric=None,root_version=None,reviewer_score=None,reviewer_passed=None,reviewer_checks=None,from_stage=None,from_attempt=None,change_code=None,decision=None,requirement_version=None,release_version=None,
+              resource_source=None,skip_reason=None,release_url=None,build_digest=None,package_digest=None):
         mode,category,previous=self.session(run)
         if stage not in range(9) or state not in STATES or attempt<1 or reason and reason not in REASONS:raise ValueError('Invalid stage')
         if tokens is not None and tokens<0 or revision and not re.fullmatch('[0-9a-f]{7,40}',revision):raise ValueError('Invalid evidence')
         p=dict(kind='stage',mode=mode,category=category,stage=stage,state=state,attempt=attempt)
+        if resource_source is not None:
+            if resource_source not in ('langfuse','cache','local'):raise ValueError('Unknown resource source')
+            p['resourceSource']=resource_source
+        if skip_reason:
+            if stage!=7 or state!='skipped' or skip_reason not in ('local','deferred','declined'):raise ValueError('Invalid release reason')
+            p['skipReason']=skip_reason
+        if package_digest is not None:
+            if stage!=6 or state!='done' or not re.fullmatch('[a-f0-9]{64}',package_digest):raise ValueError('Invalid package')
+            p['packageDigest']=package_digest
+        if release_url or build_digest:
+            if not (stage==7 and state=='done' and decision=='authorized' and release_version
+                    and re.fullmatch(r'https://[a-z0-9-]+(?:\.[a-z0-9-]+)*\.chatgpt\.site/?',release_url or '')
+                    and re.fullmatch('[a-f0-9]{64}',build_digest or '')):raise ValueError('Invalid release')
+            p.update(releaseUrl=release_url.rstrip('/'),buildDigest=build_digest)
         if decision is not None:
             if decision not in ('accepted','rejected','authorized'):raise ValueError('Invalid decision')
             p['decision']=decision
@@ -216,6 +243,9 @@ class Flow:
             spec=rubrics.validate(stage,product,rubric)
             if checks is None or rubric_version is None:raise ValueError('Missing evaluation')
             p.update(weights=spec['weights'],threshold=spec['threshold'])
+            labels=[row['label'] for row in spec['criteria']]
+            if resource_source and not any(re.search(r'(?i)(?:sk|pk)-|gh[pousr]_|github[_-]pat|password|secret|bearer|[a-z0-9_-]{32}',x) for x in labels):
+                p['criteria']=labels
         if quality is not None and (type(quality)!=int or not 0<=quality<=100):raise ValueError('Invalid quality')
         if checks is not None and (type(checks)!=int or checks not in range(16) or quality is None):raise ValueError('Invalid check mask')
         if state not in ('running','skipped'):

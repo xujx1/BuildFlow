@@ -173,6 +173,7 @@ class Engine:
         if state != 'skipped':
             if 'rubric' not in self.step.get('resource', {}):
                 self._instructions(self.stage)
+            fields['resource_source']=self.step['resource']['source']
             fields.update({k: self.step['resource'][k] for k in EVENT_RESOURCES})
         return fields
 
@@ -184,7 +185,15 @@ class Engine:
         if requirement:args['requirement_version']=requirement['attempt']
         if self.stage in (1,2) and 'approved' in self.step and (state=='done' or reason=='rejected'):
             args['decision']='accepted' if self.step['approved'] else 'rejected'
+        if self.stage==6 and state=='done' and self.step.get('package_digest'):
+            args['package_digest']=self.step['package_digest']
         if self.stage==7:
+            if state=='skipped':
+                decision=self.step.get('decision','')
+                args['skip_reason']=('local' if re.search(r'本机|本地|local',decision,re.I)
+                                     else 'deferred' if re.search(r'稍后|暂|延后|推迟|defer',decision,re.I) else 'declined')
+            if state=='done' and type(self.step.get('version')) is int:
+                args.update(release_url=self.step['url'],build_digest=self.step['build'])
             if self.step.get('authorized'):args['decision']='authorized'
             if type(self.step.get('version')) is int:args['release_version']=self.step['version']
         if 'change_code' in self.step:
@@ -363,6 +372,12 @@ class Engine:
         return self._code(sorted(scripts))
 
     def _verify_code(self):
+        for step in reversed(self.data['steps']):
+            if step['stage']==5:break
+            if step['stage']==6:
+                if step.get('package_digest'):
+                    require(digest(self._input(step['package_path']))==step['package_digest'],'Package changed since verification')
+                break
         code = self._latest(5)
         sealed = code['implementation']
         require(self._code(code['scripts']) == code['scripts'], 'Test file changed. Return to coding and retest.')
@@ -501,12 +516,23 @@ class Engine:
             self._emit('done', evaluation=grade)
 
     def _submit(self, file=None, html=None, preview=None, review=None, changed=None,
-                revision=None, receipt=None, knowledge=None):
+                revision=None, receipt=None, knowledge=None, package=None):
         s, i = self.step, self.stage
         require(s['state'] == 'running', 'Cannot submit outside an active stage')
         require(all(q.get('answer') for q in self.data['questions']), 'Resolve outstanding questions')
         files = self._files(s)
         self._import(file or self._folder(s) / 'draft.md', files[0])
+        if package is not None:
+            import zipfile
+            require(i==6, 'Package belongs to verification')
+            bundle=self._input(package)
+            require(bundle.suffix=='.zip' and bundle.is_file() and bundle.stat().st_size<=128_000_000, 'Expected release ZIP')
+            with zipfile.ZipFile(bundle) as z:
+                require(any(f.file_size for f in z.infolist()) and sum(f.file_size for f in z.infolist())<=512_000_000
+                        and all(not f.filename.startswith('/') and '..' not in Path(f.filename).parts
+                                and not any(k.startswith(('.env','.local','.git')) for k in Path(f.filename).parts)
+                                for f in z.infolist()) and z.testzip() is None,'Invalid package')
+            s.update(package_digest=digest(bundle),package_path=package)
         if i == 1:
             from artifacts import prepare_prototype
             require(html, 'Supply an interactive product prototype')
@@ -803,7 +829,7 @@ def main(argv):
         if name == 'authorize':
             cmd.add_argument('--audience', choices=['private'], required=True)
         if name == 'submit':
-            for field in ('file', 'review', 'revision', 'html', 'preview', 'knowledge', 'receipt'):
+            for field in ('file', 'review', 'revision', 'html', 'preview', 'knowledge', 'receipt', 'package'):
                 cmd.add_argument('--' + field)
             cmd.add_argument('--changed', action='append')
         if name == 'check':

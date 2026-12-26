@@ -228,6 +228,49 @@ class Acceptance(unittest.TestCase):
         self.act('check', kind='green', argv=TEST)
         self.act('submit', file=self.write('code.md', VERIFIED), changed=['add.py'], review=REVIEW)
 
+    def test_delivery_closure(self):
+        import zipfile, inspect
+        self.assertIn('package',inspect.signature(self.engine._submit).parameters)
+        self.code()
+        self.green()
+        self.act('check', kind='test', argv=INTEGRATION)
+        with zipfile.ZipFile(self.root/'release.zip','w') as z:
+            z.write(self.root/'add.py','add.py')
+        report = self.write('report.md', REPORT)
+        self.act('submit', file=report, review=REVIEW, package='release.zip')
+        self.act('skip', decision='只需本地验证，保密的解释')
+        events = self.events()
+        self.assertNotIn('保密的解释', str(events))
+        self.assertEqual(next(e for e in events if e['stage']==7 and e.get('state')=='skipped')['skipReason'],'local')
+        grade = next(e for e in events if e['stage']==6 and e.get('state')=='done')
+        self.assertEqual(len(grade['packageDigest']),64)
+        self.assertEqual(grade['resourceSource'],'local')
+        self.assertEqual(len(grade['criteria']),4)
+
+    def test_host_meter_source(self):
+        from operations import meter
+        self.start()
+        last=dict(inputTokens=100,outputTokens=20,cachedInputTokens=40,reasoningOutputTokens=8)
+        def sample(thread):
+            return json.dumps(dict(method='thread/tokenUsage/updated',params=dict(
+                threadId=thread,turnId='t',tokenUsage=dict(last=last,total=last))))
+        meter(self.flow,self.run_id,'t',[sample('other'),sample('test-run'),sample('test-run')])
+        rows=[e for e in self.events() if e['kind']=='usage']
+        self.assertEqual([r['tokens'] for r in rows],[120])
+        self.assertEqual(rows[0].get('usageSource'),'host')
+
+    def test_cost_rate_card(self):
+        self.start()
+        rate=dict(model='sample',source='provider',input=1000000,output=2000000,cached=500000)
+        usage=dict(input_tokens=100,output_tokens=20,cached_input_tokens=40,model='sample',rates=rate)
+        self.flow.observe_usage(self.run_id,usage,'a')
+        self.flow.observe_usage(self.run_id,dict(usage,model='another'),'b')
+        self.flow.observe_usage(self.run_id,dict(usage,cost_micros=0),'c')
+        rows=[e for e in self.events() if e['kind']=='usage']
+        self.assertEqual([r.get('estimateMicros') for r in rows],[120,None,None])
+        self.assertEqual(rows[-1]['costMicros'],0)
+        self.assertNotIn('model',str(rows))
+
     def test_quick_repair_pause_and_failed_upload(self):
         self.code()
         self.assertEqual(self.act('pause', reason='interrupted')['state'], 'waiting')

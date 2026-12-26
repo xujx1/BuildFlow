@@ -52,7 +52,7 @@ def meter(client,run,turn,stream):
         if any(type(n)!=int or not 0<=n<2**40 for n in counters):continue
         if counters[0]>counters[2] or counters[1]>counters[3]:continue
         key=json.dumps([turn,*counters[2:]])
-        result=client.observe_usage(run,dict(input_tokens=counters[0],output_tokens=counters[1]),key)
+        result=client.observe_usage(run,dict(input_tokens=counters[0],output_tokens=counters[1]),key,source='host')
         client.kick(run)
     return result
 

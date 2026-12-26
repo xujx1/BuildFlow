@@ -176,6 +176,8 @@ class Service:
         md = {field: p[field] for field in ('stage', 'attempt', 'tokens', 'elapsedMs', 'quality', 'checks',
                                             'skillVersion', 'promptVersion', 'rubricVersion', 'rootVersion','reviewerScore','reviewerChecks','fromStage','fromAttempt','requirementVersion','releaseVersion')
               if type(p.get(field)) is int and p[field] >= 0}
+        if p.get('resourceSource') in ('local','langfuse','cache'):md['resourceSource']=p['resourceSource']
+        if p.get('skipReason') in ('local','deferred','declined'):md['skipReason']=p['skipReason']
         if p.get('decision') in ('accepted','rejected','authorized'):md['decision']=p['decision']
         if p.get('changeCode') in ('return','revision','retry','repeat','addition'):
             md['changeCode']=p['changeCode']
@@ -210,6 +212,8 @@ class Service:
                     if type(p.get(k)) in (int,bool)}
             if p.get('reason') in ('scope','design','implementation','coverage','release','evidence','correction','regression','clarification'):
                 fields['reason']=p['reason']
+            for k in ('ref','requirement'):
+                if isinstance(p.get(k),str) and re.fullmatch('[a-f0-9]{32}',p[k]):fields[k]=p[k]
             if p.get('result') in ('planned','passed','failed','skipped'):fields['result']=p['result']
             spans=[span('buildflow.assessment.'+p['metric'],str(fields.get('score',fields.get('result',p['metric']))),fields=fields)]
         elif artifact:
@@ -223,6 +227,7 @@ class Service:
                 raise ValueError('Invalid usage evidence')
             md = {k: md[k] for k in ('stage', 'attempt', 'tokens')}
             start = end
+            if p.get('usageSource') in ('host','turn'):md['usageSource']=p['usageSource']
             spans = [span('buildflow.stage.usage', state)]
             if all(type(p.get(k)) is int and p[k]>=0 for k in ('inputTokens','outputTokens')):
                 attrs=spans[0]['attributes']

@@ -51,3 +51,9 @@ description: 仅当用户明确调用 $buildflow 或要求本次研发使用 Bui
 - 明确确认的缺陷使用 metric=defect、ref、sourceStage、sourceAttempt、points、reason。原因限 scope、design、implementation、coverage、release。扣分为确认的 1 至 100 整数。修复并复验后用 metric=resolved 和原 ref。未经确认不得归因或扣分。
 - 已有独立初评且有明确复评依据时，使用 metric=rescore、ref、score、reason。原因限 evidence、correction、regression、clarification。用户明确给出整体验收分数及结论时，在归档前用 metric=signoff、ref、score、accepted 记录。分数为 0 至 100 的整数，accepted 为布尔值。没有明确人评时保持空缺。复评和签收均不能代替节点审批。
 - 用量只选一种来源。宿主转交本轮的 thread/tokenUsage/updated 通知时，从标准输入逐行传给 meter RUN --turn 实际回合编号。否则可用 usage 接收单条 turn.completed。若宿主提供真实的美元微单位费用，可附在 usage.cost_micros。禁止用会话累计量推算或扫描全局日志。
+
+## 交付与签收
+
+在已启用的执行中，提交验证报告时可同时传入 --package 相对路径，指定当前项目内经核验的 ZIP。站点只收到摘要，交付包通过本人授权渠道另行交付。发布回执只采用本人私有站点的实际根地址。跳过决定用本地交付、暂缓或拒绝的明确分类。归档前向本人展示本轮交付、缺口和复测结果，获得结论与整数分数再记录签收。拒收后执行 repair，重新编码并通过验证，复签使用新代号。停用连接后不再发送，历史回执仍保留。
+
+按宿主真实转交的事件使用 meter。没有宿主通知时只接收明确选用的单轮用量，禁止从对话、其他执行或累计值推算。usage 可同时包含 model、cached_input_tokens 和有效 rates。价格表的 model 必须与本轮完全一致，source 为 provider 或 contract，input、cached、output 分别表示每百万普通输入、缓存输入、输出的整数微美元单价。缺少任一计费依据时省略估算。有 cost_micros 时仅计实报。不要填写虚构的用量或价格。

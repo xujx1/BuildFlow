@@ -30,7 +30,9 @@ function valid(e,project){
  if(!id(e.run)||!int(p.stage)||p.stage>8||!int(p.attempt,1))return false
  if(p.sessionId!==undefined&&(typeof p.sessionId!=='string'||!/^bf-[0-9a-f]{32}$/.test(p.sessionId)))return false
  if(p.kind==='assessment')return assessment(p)
- if(p.kind==='usage')return only(p,'kind project stage attempt tokens sessionId inputTokens outputTokens costMicros')&&int(p.tokens)&&
+ if(p.kind==='usage')return only(p,'kind project stage attempt tokens sessionId inputTokens outputTokens costMicros usageSource estimateMicros rateSource')&&int(p.tokens)&&
+  (p.usageSource===undefined||['host','turn'].includes(p.usageSource)&&int(p.inputTokens)&&int(p.outputTokens))&&
+  ((p.estimateMicros===undefined&&p.rateSource===undefined)||(int(p.estimateMicros)&&p.costMicros===undefined&&p.usageSource&&['contract','provider'].includes(p.rateSource)))&&
   (p.costMicros===undefined||int(p.costMicros))&&((p.inputTokens===undefined&&p.outputTokens===undefined)||
    (int(p.inputTokens)&&int(p.outputTokens)&&p.inputTokens+p.outputTokens<=p.tokens))
  if(p.kind==='evidence')return only(p,'kind project stage attempt source revision committed')&&
@@ -44,7 +46,16 @@ function valid(e,project){
   ['prd','prototype','design','report','test','release','review','spec','code','notes'].includes(p.doc)&&int(p.version,1)&&
   (p.sync==='verified'?typeof p.url==='string'&&/^https:\/\/[a-z0-9-]+\.feishu\.cn\/docx\/[a-zA-Z0-9]{16,50}$/.test(p.url):
   ['pending','failed'].includes(p.sync)&&p.url===undefined)
- return p.kind==='stage'&&only(p,'kind project stage attempt mode state tokens reasonCode previousRun category revision quality checks elapsedMs sessionId product skillVersion promptVersion rubricVersion rootVersion weights threshold reviewerScore reviewerPassed reviewerChecks fromStage fromAttempt changeCode decision requirementVersion releaseVersion')&&
+ return p.kind==='stage'&&only(p,'kind project stage attempt mode state tokens reasonCode previousRun category revision quality checks elapsedMs sessionId product skillVersion promptVersion rubricVersion rootVersion weights threshold reviewerScore reviewerPassed reviewerChecks fromStage fromAttempt changeCode decision requirementVersion releaseVersion releaseUrl buildDigest packageDigest criteria resourceSource skipReason')&&
+  (p.resourceSource===undefined||['langfuse','cache','local'].includes(p.resourceSource))&&
+  (p.criteria===undefined||(p.weights&&p.resourceSource&&Array.isArray(p.criteria)&&p.criteria.length===4&&new Set(p.criteria).size===4&&
+    p.criteria.every(x=>typeof x==='string'&&/^[\p{L}\p{N}_ ·，、（）()＋+#-]{1,48}$/u.test(x)&&
+      !/(?:sk|pk)-|gh[pousr]_|github[_-]pat|password|secret|bearer|[a-z0-9_-]{32}/i.test(x))))&&
+  (p.skipReason===undefined||p.stage===7&&p.state==='skipped'&&['local','deferred','declined'].includes(p.skipReason))&&
+  (p.packageDigest===undefined||p.stage===6&&p.state==='done'&&typeof p.packageDigest==='string'&&/^[a-f0-9]{64}$/.test(p.packageDigest))&&
+  ((p.releaseUrl===undefined&&p.buildDigest===undefined)||(p.stage===7&&p.state==='done'&&p.decision==='authorized'&&p.releaseVersion&&
+    typeof p.buildDigest==='string'&&/^[a-f0-9]{64}$/.test(p.buildDigest)&&typeof p.releaseUrl==='string'&&
+    /^https:\/\/[a-z0-9-]+(?:\.[a-z0-9-]+)*\.chatgpt\.site$/.test(p.releaseUrl)))&&
   (p.requirementVersion===undefined||int(p.requirementVersion,1))&&
   (p.releaseVersion===undefined||p.stage===7&&int(p.releaseVersion,1))&&
   (p.decision===undefined||([1,2].includes(p.stage)&&((p.decision==='accepted'&&p.state==='done')||(p.decision==='rejected'&&p.reasonCode==='rejected')))||p.stage===7&&p.decision==='authorized')&&
@@ -117,6 +128,23 @@ async function write(req,env){
   const exists=async(stage,attempt)=>env.DB.prepare(`SELECT json_extract(payload,'$.reviewerScore') AS score FROM events WHERE owner=? AND device=? AND run=? AND seq<?
    AND json_extract(payload,'$.project')=? AND json_extract(payload,'$.sessionId')=? AND json_extract(payload,'$.kind')='stage'
    AND json_extract(payload,'$.stage')=? AND json_extract(payload,'$.attempt')=? ORDER BY seq DESC LIMIT 1`).bind(...pk,p.project,p.sessionId,stage,attempt).first()
+  if(p.metric==='signoff'){
+   const prior=await env.DB.prepare(`SELECT payload FROM events WHERE owner=? AND device=? AND run=? AND seq<?
+    AND json_extract(payload,'$.sessionId')=? AND (json_extract(payload,'$.kind')='stage' OR
+    json_extract(payload,'$.metric')='signoff') ORDER BY seq`).bind(...pk,p.sessionId).all()
+   let rejected=false,repaired=false,verified=false
+   for(const row of prior.results){
+    const item=JSON.parse(row.payload)
+    if(item.state==='completed')return error(409)
+    if(item.metric==='signoff'){
+     if(!item.accepted){rejected=true;repaired=false;verified=false}
+    }else if(item.stage<=5){
+     repaired=item.stage===5&&item.state==='done'
+     verified=false
+    }else if(item.stage===6)verified=repaired&&item.state==='done'
+   }
+   if(p.accepted&&rejected&&!verified)return error(409)
+  }
   const target=await exists(p.stage,p.attempt)
   if(!target||p.metric==='rescore'&&target.score==null||p.metric==='defect'&&!await exists(p.sourceStage,p.sourceAttempt))return error(409)
   const last=await env.DB.prepare(`SELECT payload FROM events WHERE owner=? AND device=? AND run=? AND seq<?
@@ -267,7 +295,7 @@ async function read(url,env,owner){
    const version=row.attemptVersions[p.stage+':'+p.attempt]??=p.requirementVersion??row.requirementVersion
    p.requirementVersion=version
    if(version<row.requirementVersion||old?.attempt>p.attempt)continue
-   if(p.quality!=null||p.reviewerScore!=null||p.decision)
+   if(p.stage===7||p.quality!=null||p.reviewerScore!=null||p.decision)
     row.signals.push({...p,seq:e.seq,occurred:e.occurred})
    const started=old?.attempt===p.attempt?old.started:null
    stages[p.stage]={...p,occurred:e.occurred,started:started??(p.state==='running'?e.occurred:null)}

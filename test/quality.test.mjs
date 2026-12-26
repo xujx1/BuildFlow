@@ -87,3 +87,15 @@ test('old approvals, prior cases and late old events cannot validate the next re
  assert.equal(quality([r]).passed,0)
  await write({...signal,metric:'rescore',stage:1,attempt:2,ref:'1'.repeat(32),score:99,reason:'correction'},9000,409)
 })
+test('signoff cannot bypass a rejection, or be added to a closed execution',async t=>{
+ const {step,write}=await setup(t)
+ const mark={kind:'assessment',metric:'signoff',stage:6,accepted:true,score:94,ref:'1'.repeat(32)}
+ await step(6,'done')
+ await write({...mark,accepted:false,score:50})
+ await write({...mark,ref:'2'.repeat(32)},3000,409)
+ await step(5,'done',{attempt:2})
+ await step(6,'done',{attempt:2})
+ await write({...mark,ref:'3'.repeat(32),attempt:2})
+ await step(8,'completed')
+ await write({...mark,ref:'4'.repeat(32),attempt:2},8000,409)
+})

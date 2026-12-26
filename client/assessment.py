@@ -57,6 +57,21 @@ def is_new(db, run, p):
     prior = json.loads(row[0])['payload'] if row else {}
     if prior == p:
         return False
+    if p['metric']=='signoff' and p['accepted']:
+        rejection = db.execute("""SELECT max(seq) FROM queue WHERE run=?
+            AND json_extract(event,'$.payload.metric')='signoff'
+            AND json_extract(event,'$.payload.accepted')=0""",(run,)).fetchone()[0]
+        if rejection:
+            repaired = verified = False
+            for body, in db.execute('SELECT event FROM queue WHERE run=? AND seq>? ORDER BY seq',(run,rejection)):
+                step=json.loads(body)['payload']
+                if step['kind']!='stage':continue
+                if step['stage']<=5:
+                    repaired=step['stage']==5 and step['state']=='done'
+                    verified=False
+                if step['stage']==6:
+                    verified=repaired and step['state']=='done'
+            if not verified:raise ValueError('Repair and verify before accepting a rejected delivery')
     if p['metric'] == 'resolved':
         if prior.get('metric') != 'defect':
             raise ValueError('No open defect')

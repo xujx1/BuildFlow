@@ -1,0 +1,44 @@
+<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>BuildFlow · 研发交付详情</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f5f7fa;color:#172a40;font:14px/1.6 -apple-system,BlinkMacSystemFont,"PingFang SC",sans-serif}header{background:white;border-bottom:1px solid #dde5ed}main,header>div{width:min(1160px,93vw);margin:auto}header>div,.row{display:flex;align-items:center;justify-content:space-between;gap:14px;flex-wrap:wrap}header>div{height:72px}.brand{display:flex;align-items:center;gap:12px;font-size:23px;font-weight:720;letter-spacing:-.8px}svg{width:31px;height:32px}main{padding:22px 0}h1{font-size:27px;line-height:1.35;letter-spacing:-.7px;margin:10px 0}h2{font-size:17px;margin:0}p{margin:7px 0}small,.muted,summary{color:#60758c;font-size:13px}button,select{font:inherit;background:white;padding:8px 14px;border:1px solid #d8e2e9;border-radius:8px;cursor:pointer;color:#23405a;min-height:40px}button:hover,button:focus-visible{border-color:#00957d;color:#00745d}button[aria-pressed=true]{color:#007863;background:#e6f6f0;border-color:#6bcab5}button:focus-visible{outline:3px solid #94c8ff}.pill{color:#007c66;background:#e0f6ef;border-radius:6px;padding:4px 9px;font-size:13px;font-weight:600}.amber{color:#995b00;background:#fff4db}.box{background:white;border:1px solid #dfe6ed;border-radius:14px;padding:21px;margin:16px 0;box-shadow:0 2px 3px #16284503}.stats{display:grid;grid-template-columns:repeat(4,1fr);gap:16px}.stats div+div{border-left:1px solid #e1e9ee;padding-left:24px}.stats b{font-size:24px;display:block;font-variant-numeric:tabular-nums}.steps{display:grid;grid-template-columns:repeat(9,1fr);gap:8px;margin:17px 0 4px}.steps button{position:relative;padding:12px 2px;font-size:13px}.steps strong,.steps small{display:block}.steps strong{color:#008a73}.steps small{margin-top:4px;font-size:12px}.stage{margin-top:17px;background:#f4f8fb;border-radius:9px;padding:13px 16px}.tabs{display:flex;gap:20px;overflow:auto;border-bottom:1px solid #e2e9ef}.tabs button{white-space:nowrap;border:0;font-weight:600;background:none;border-radius:0;padding:12px 2px}.tabs button[aria-pressed=true]{box-shadow:inset 0 -3px #008d75;background:white}article{padding:17px 0 0}.item{display:flex;justify-content:space-between;align-items:center;gap:14px;padding:12px 0;border-bottom:1px solid #edf1f5}.item:last-child{border:0}.item span:last-child{max-width:58%;text-align:right}summary{cursor:pointer;padding:10px 0}details{border-top:1px solid #edf1f5}#proof{color:#007761;font-size:13px}footer{font-size:12px;color:#6b7c91;text-align:center}
+@media(max-width:800px){.steps{grid-template-columns:repeat(3,1fr)}.stats{grid-template-columns:1fr 1fr}.stats div+div{padding-left:12px}.stats div:nth-child(3){border:0;padding:0}.box{padding:14px}h1{font-size:21px}.stats b{font-size:20px}.tabs{gap:12px}.tabs button{font-size:13px}.steps button{padding:7px 1px}.item{align-items:start}.brand{font-size:20px}header>div{height:60px}}
+</style>
+<header><div><div class="brand"><svg viewBox="0 0 32 34" aria-hidden="true"><path fill="#0cb798" d="M1 9L16 1L31 9L16 17Z"/><path fill="#008b79" d="M1 14L16 22L31 14V20L16 28L1 20Z"/><path fill="#15535a" d="M1 24L16 31L31 24V27L16 34L1 27Z"/></svg>BuildFlow</div><span class="muted">离线原型 · 合成示例</span></div></header>
+<main><small>需求列表　 /　 阅读工具　 /　 需求详情</small>
+<div class="row"><h1>阅读进度跨设备同步</h1><select id="run" aria-label="切换执行"><option value="2">第 2 次执行 · 修复与复测</option><option value="1">第 1 次执行 · 初版</option></select></div>
+<div class="row"><div><span class="pill">研发已完成</span>　<span id="accept" class="muted"></span></div><small>本机交付 · 未上线</small></div>
+<section class="box stats"><div><small>本次耗时</small><b id="elapsed"></b><small>含评审等待</small></div><div><small>需求 Token</small><b>82,430</b><small>2 次执行均已采集</small></div><div><small>需求费用 · USD</small><b>$0.36</b><small>仅第 2 次有费用回执</small></div><div><small>本次验证</small><b id="cases"></b><small id="note"></small></div></section>
+<section class="box"><div class="row"><h2>阶段进度</h2><small>选择节点查看评分和产物</small></div><div id="steps" class="steps"></div><div class="stage" id="stage" aria-live="polite"></div></section>
+<section class="box"><nav id="tabs" class="tabs"></nav><article id="body"></article><div id="proof" role="status"></div></section>
+<footer>仅演示交互，所有数据均为合成样例。不会创建签收、上传文件或连接外部服务。</footer></main>
+<script>
+const $=id=>document.getElementById(id)
+const stages='初始化 需求澄清 产品原型 技术方案 测试设计 编码实现 集成验证 站点发布 知识归档'.split(' ')
+const docs='项目记录 需求文档 交互原型 技术方案 用例清单 编码记录 验证报告 发布记录 交付复盘'.split(' ')
+const criteria=['目标、工具、预览环境和初始化记录','需求正文、原型、预览和确认结果','原型操作、页面适配、交互和确认结果','数据边界、接入方式、风险和回退','正常场景、异常恢复、重复上报和跨端用例','测试先行、修复、代码变更和审查','集成验证、移动适配、回归和报告','授权、版本、范围和回执','知识摘要、版本、回执和来源']
+const sections=['交付成果','复测记录','追踪与用量','知识与签收']
+let focusStage=6,tab=1
+const current=()=>$('run').value==='2'
+function item(a,b){return '<div class="item"><b>'+a+'</b><span>'+b+'</span></div>'}
+function action(a,b){return '<button onclick="showProof(this)" data-detail="'+b+'">'+a+' ↗</button>'}
+function showProof(btn){$('proof').textContent='示例预览 · '+btn.dataset.detail}
+function changeStage(i){focusStage=i;tab=i===8?3:i===6?1:0;render()}
+function render(){
+const second=current(),i=focusStage
+$('elapsed').textContent=second?'0:46:38':'0:31:05'
+$('accept').textContent=second?'等待本人签收':'本人退回 · 需补充离线场景'
+$('cases').textContent=second?'14 / 15':'12 / 14'
+$('note').textContent=second?'2 项复测通过 · 跳过 1 项':'2 项失败 · 已发起修复'
+$('steps').innerHTML=stages.map((s,n)=>'<button aria-pressed="'+(i===n)+'" onclick="changeStage('+n+')"><strong>'+(n===7?'– 跳过':'✓ '+(n+1))+'</strong>'+s+'<small>'+(n===7?'本机交付':'1 份产物')+'</small></button>').join('')
+$('stage').innerHTML=i===7?'<b>已跳过发布</b>　选择本机交付，未部署站点。等待决策 12 秒。':'<div class="row"><div><b>'+stages[i]+' · 评审通过</b><p class="muted">'+(second?'Langfuse · C 端标准 v3':'本地备份 · 云端暂不可用')+'　自动 100 分　独立评审 100 分</p></div>'+action(docs[i]+' · 飞书','已核验的'+docs[i]+'，与当前执行、节点及轮次绑定。')+'</div><details><summary>展开评分依据</summary>'+criteria[i].split(/、|和|及/).map((label,j)=>label+' '+[30,25,25,20][j]+' 分').join('　')+'<p>过线要求 85 分。已核对本次执行的'+docs[i]+'。</p></details>'
+$('tabs').innerHTML=sections.map((s,j)=>'<button aria-pressed="'+(tab===j)+'" onclick="tab='+j+';render()">'+s+'</button>').join('')
+$('body').innerHTML=[
+item('交付包 · 仅本机',action('查看获取方式','在原项目电脑打开交付目录，按包名和摘要核对版本。'))+item('运行入口','本机可用 · 远程设备不可访问')+item('源码与报告',action('查看版本','当前交付绑定的个人仓库版本，未包含凭据。')+' '+action('验证报告','已核验的飞书验证报告。')),
+'<b>'+(second?'首测 12 项通过，2 项失败后已恢复，1 项跳过':'首测 12 项通过，2 项失败')+'</b>'+item('断网后恢复进度','10:12 失败'+(second?' → 10:31 通过':''))+item('多端并发更新','10:17 失败'+(second?' → 10:35 通过':''))+(second?item('线上对象存储','跳过 · 未发布'):''),item('研发追踪',second?action('查看 Trace','同一 Session 下的第二次研发执行。'):'没有上传回执')+item('本轮 Token',second?'输入 42,000 · 输出 7,000':'输入 29,000 · 输出 4,430')+item('本轮实报费用',second?'$0.36':'未采集'),
+item('项目知识 · 阅读工具',second?action('查看复盘','按项目和产品线检索，返回原需求。'):'仅本机归档')+item('人工验收',second?'尚未签收，在 Codex 明确给出结论与评分':'本人退回 · 70 分')+item('站点发布','跳过 · 本机交付')
+][tab]
+$('proof').textContent=''
+}
+$('run').onchange=render;render()
+</script></html>

@@ -169,7 +169,7 @@ function renderDemand(initialStage){
  $('app').innerHTML=`<div class="line breadcrumb">${back}<small>${esc(t.project)} / 需求详情</small></div>
  <div class="line demand-title"><h1>${esc(t.sessionTitle||"需求详情")}</h1><label class="flex">切换执行<select class="ctrl run-select" aria-label="切换执行" onchange="selectExecution(this.value)">${others.map(r=>`<option value="${all.indexOf(r)}" ${r===t?'selected':''}>${esc(r.project)} · ${esc(r.run.slice(0,9))} · ${runLabel(r)} · ${stamp(r.occurred)}</option>`).join('')}</select></label></div>
  ${failed?'<p role="alert">同步异常，显示上次读取的记录。</p>':''}
- <div id="runGraph" hidden></div><section id="runBody" class="box spacer">${blank('正在读取本轮详情…')}</section>`
+ <div id="delivery"></div><div id="runGraph" hidden></div><section id="runBody" class="box spacer">${blank('正在读取本轮详情…')}</section>`
  window.buildFlowGraph($('runGraph'),[{inline:true,key:t.project+'/'+t.device+'/'+t.run,name:heading(t),trace:t.device+' · '+t.run.slice(0,9),
   status:t.state,label:runLabel(t),index:t.stage,time:stamp(t.occurred),tokens:usage.value+(usage.note?' · '+usage.note:''),
   elapsed:clockValue(t.elapsedMs,clockStart(t)),clockStart:clockStart(t),
@@ -183,6 +183,7 @@ async function loadDemand(t,stage){
   const data=await pages('/v1/runs/'+t.device+'/'+t.run,'events',t.project)
   if(serial!==detailRequest||!atDetail())return
   focusRun=t;events=data.filter(e=>e.payload.kind!=='trace').map(({payload,...e})=>({...e,...payload}))
+  $('delivery').innerHTML=deliveryShelf(t)
   $('runBody').innerHTML=overviewBody()
   if(stage!=null)phase(stage)
  }catch{if(serial===detailRequest&&$('runBody'))$('runBody').innerHTML=blank('无法读取此记录，请刷新重试。')}
@@ -394,12 +395,41 @@ function checkResults(name,mask,weights){
  if(!Number.isInteger(mask))return ''
  return '<p class="minor">'+name+' · '+[0,1,2,3].map(i=>'第'+(i+1)+'项'+(mask&(1<<i)?'通过':'未通过')+(weights?.[i]?'（'+Number(weights[i])+' 分）':'')).join(' · ')+'</p>'
 }
+function releaseNote(item){
+ if(!item)return ''
+ const reason={local:'本机交付',declined:'决定不发布',deferred:'暂缓发布',unknown:'原因未记录'}[item.skipReason]
+ return [reason&&'已跳过发布 · '+reason,item.decisionMs!=null&&'等待决策 '+duration(item.decisionMs)].filter(Boolean).join(' · ')
+}
+function deliveryShelf(t){
+ const q=quality([t]),stage=n=>t.stageStats?.[n]?.state==='stale'?null:t.stageStats?.[n]
+ const release=stage(7),bundle=stage(6)?.packageDigest,revision=stage(5)?.revision
+ const item=q.items.find(e=>e.stage===7&&e.attempt===release?.attempt)
+ const published=release?.state==='done'&&release.decision==='authorized'&&release.releaseVersion
+ const url=published&&release.buildDigest&&/^https:\/\/[a-z0-9-]+(?:\.[a-z0-9-]+)*\.chatgpt\.site$/.test(release.releaseUrl)?release.releaseUrl:null
+ const indexed=events.some(e=>e.kind==='knowledge'&&e.product===t.product)
+ const verifiedDocs=full.flatMap((name,n)=>stage(n)?artifactsFor(n,stage(n).attempt).filter(verified):[])
+ const summary=published?'本人私有站点 v'+release.releaseVersion:release?.state==='skipped'?'未上线 · 本机查看':release?.state==='waiting'?'待确认发布':'尚无发布回执'
+ return '<section class="box deliveryShelf"><div class="line"><h2>本次交付</h2><b>'+esc(summary)+'</b></div>'+
+ qFacts([['本人签收',signed(q.signoff)],['源码版本',revision||'未记录'],['交付包',bundle?'ZIP · 仅交付设备可取':'未登记'],
+ ['知识归档',indexed?'OpenSpec 已归档 · 已索引':stage(8)?.state==='completed'?'归档完成 · 未见站点索引':'尚未归档']])+
+ (releaseNote(item)?'<p>'+esc(releaseNote(item))+'</p>':'')+
+ (url?'<a class="link" target="_blank" rel="noopener noreferrer" href="'+esc(url)+'">打开私有站点 ↗</a>':'')+
+ (bundle||release?.buildDigest?'<details><summary>核对 SHA-256 摘要</summary>'+(bundle?'<p>交付包 · '+esc(bundle)+'</p>':'')+
+ (release?.buildDigest?'<p>测试构建 · '+esc(release.buildDigest)+'</p>':'')+'</details>':'')+
+ '<div class="receipts">'+(verifiedDocs.map(d=>'<a target="_blank" rel="noopener noreferrer" href="'+esc(d.url)+'">'+
+ esc(d.stage===6?'验证报告':full[d.stage])+' · '+esc(docs[d.doc]||'文档')+' v'+d.version+' ↗</a>').join('')||'<small>暂无已核验的飞书产物</small>')+'</div>'+qualitySummary(t)+'</section>'
+}
+function ruleTable(row,review){
+ if(!row?.criteria)return ''
+ const verdict=(mask,i)=>mask==null?'未评':mask&(1<<i)?'通过':'未通过'
+ return reportTable(['评估标准','权重','自动','独立评审'],row.criteria.map((name,i)=>[
+  name,row.weights[i]+' 分',verdict(row.checks,i),verdict(review?.reviewerChecks,i)]))
+}
 function overviewBody(){
  const t=focusRun
  const prev=all.find(p=>p.device===t.device&&p.run===t.previousRun&&p.project===t.project)
  return `<div class="detail"><div class="line"><b>${esc(t.project)}</b>${badge(t.state,statsFor(t,t.stage))}</div>${observation(t)}<div class="facts">${[['Session',t.sessionId||'未采集'],['执行编号',t.run],['Langfuse Trace ID',t.traceId||'未采集'],['设备',t.device],['产品类型',t.product?t.product.toUpperCase()+' 端':'未采集'],['研发模式',modes[t.mode]],['本次执行 Token',t.tokens?.toLocaleString('zh-CN')??'未知'],['首次事件',stamp(t.started)],['最近事件',stamp(t.occurred)]].map(([k,v])=>`<div><small>${k}</small>${esc(v)}</div>`).join('')}</div></div>
  ${t.clockError?'<p class="missing">事件时间倒退，无法核实本次耗时。</p>':timeBreakdown()}
- ${qualitySummary(t)}
  ${t.sessionId?`<p><button class="link" onclick="sameSession()">查看同一需求的全部执行（${all.filter(r=>r.sessionId===t.sessionId).length}）</button></p>`:''}
  ${t.previousRun?`<p>上一轮 ${prev?`<button class="link" onclick="previous()">${esc(t.previousRun)}</button>`:esc(t.previousRun)}</p>`:''}
  ${t.missing?`<p class="missing">缺少 ${t.missing} 个序号，等待补报。</p>`:''}
@@ -418,7 +448,7 @@ function previous(){
 }
 function versions(row,score){
  if(!row)return ''
- const values=[row.product&&row.product.toUpperCase()+' 端',row.skillVersion!=null&&'技能 v'+row.skillVersion,
+ const values=[({langfuse:'Langfuse 在线',local:'本地备份',cache:'缓存快照'}[row.resourceSource]||(row.rubricVersion===0?'本地备份':'来源未记录')),row.rootVersion!=null&&'主技能 v'+row.rootVersion,row.product&&row.product.toUpperCase()+' 端',row.skillVersion!=null&&'技能 v'+row.skillVersion,
   row.promptVersion!=null&&'模板 v'+row.promptVersion,row.rubricVersion!=null&&'评估标准 '+(row.rubricVersion?'v'+row.rubricVersion:'本地备份'),
   score?.threshold!=null&&'达标线 '+score.threshold]
  return values.filter(Boolean).join(' · ')
@@ -447,6 +477,8 @@ function phase(i,n){
  ${proofs.length?'<h3 class="spacer">历史资料</h3>'+proofs.map(e=>'<div class="log"><time>'+stamp(e.committed)+'</time>项目提交 '+esc(e.revision.slice(0,10))+'</div>').join('')+'<p class="minor">时间来自项目提交，不能据此确认本轮执行结果或耗时。</p>':''}
  ${score||tokens!=null?'<div class="facts"><div><small>阶段质量</small>'+(score?score.quality+' / 100':'未评估')+'</div><div><small>截至此时的累计 Token</small>'+(tokens??'未知')+'</div></div>':''}
  ${review?`<p class="minor">独立评审 · ${review.reviewerPassed?'已通过':'需要修改'} · ${review.reviewerScore} / 100</p>`:''}
+ ${ruleTable(score,review)}
+ ${i===7?'<p>'+esc(releaseNote(item))+'</p>':''}
  ${checkResults('自动检查',score?.checks,score?.weights)}${checkResults('独立评审',review?.reviewerChecks,score?.weights)}
  ${versionInfo?`<p class="minor">${esc(versionInfo)}</p>`:''}
  <h3 class="spacer">阶段产物</h3>${links.map(material).join('')||'<p class="minor">暂无关联产物</p>'}

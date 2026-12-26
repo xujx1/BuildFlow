@@ -19,6 +19,34 @@ class Signals(unittest.TestCase):
         self.c.stage(self.r,1,'done',reviewer_score=100,reviewer_passed=True)
         self.c.stage(self.r,6,'running')
 
+    def test_rejection_requires_repair_then_retest(self):
+        def sign(ref,ok):
+            self.c.assess(self.r,dict(metric='signoff',ref=ref,score=92 if ok else 60,accepted=ok))
+        sign('first',False)
+        with self.assertRaises(ValueError):
+            sign('too-early',True)
+        self.c.stage(self.r,5,'running',attempt=2)
+        self.c.stage(self.r,5,'done',attempt=2)
+        self.c.stage(self.r,6,'running',attempt=2)
+        with self.assertRaises(ValueError):
+            sign('no-test',True)
+        self.c.stage(self.r,6,'done',attempt=2)
+        sign('second',True)
+        self.c.stage(self.r,8,'completed')
+        with self.assertRaises(ValueError):
+            sign('after-close',True)
+        self.c.flush(self.r)
+        self.assertEqual([e['payload']['score'] for e in self.rows if e['payload'].get('metric')=='signoff'],[60,92])
+
+    def test_trace_correlates_case_without_raw_input(self):
+        self.c.assess(self.r,dict(metric='case',ref='case-private',requirement='target-private',result='passed'))
+        self.c.flush(self.r)
+        payload=next(e['payload'] for e in self.rows if e['payload'].get('metric')=='case')
+        spans=str(self.s.call.call_args_list)
+        self.assertIn(payload['ref'],spans)
+        self.assertIn(payload['requirement'],spans)
+        self.assertNotIn('case-private',spans)
+
     def test_private_assessment(self):
         def post(**kw):return self.c.assess(self.r,kw)
         issue=dict(metric='defect',ref='private-id',sourceStage=1,sourceAttempt=1,points=5,reason='scope')
