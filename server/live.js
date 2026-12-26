@@ -23,13 +23,11 @@ function observation(t){
   if(!path||path[1]!==name.toLowerCase()+'s'||path[2]!==id)return ''
   return `<a class="link" href="${esc(url)}" target="_blank" rel="noopener noreferrer">Langfuse ${name} <span aria-hidden="true">↗</span></a>`
  }).join('')
- return `<div class="observations"><div class="line"><b>执行总耗时 ${elapsed(t.elapsedMs,clockStart(t))}</b><small>含等待与重试</small></div>
- <div class="flex">${links||(t.traceId?'<small>Langfuse · 未确认上报</small>':'<small>Langfuse · 未采集</small>')}</div></div>`
+ return links?'<div class="trace-links">'+links+'</div>':''
 }
 const labels={running:'执行中',waiting:'等待中',done:'阶段完成',failed:'异常',skipped:'已跳过',completed:'已完成',superseded:'需求修订',unknown:'未采集',evidence:'有历史资料',idle:'未开始',stale:'待重新确认'}
 const pal={running:0,waiting:1,done:2,failed:3,skipped:4,completed:2,superseded:4,unknown:5,evidence:0,idle:5,stale:1}
 const reasons={approval:'等待授权',requirements:'需求待确认',prototype:'原型待确认',test:'测试未通过',build:'构建异常',timeout:'执行超时',deployment:'部署异常',interrupted:'执行中断',review:'待复核',rejected:'用户未通过',revision:'需求修订',dependency:'依赖不可用'}
-const modes={quick:'快速',standard:'标准',professional:'专业'}
 const docs={prd:'需求文档',prototype:'交互原型',design:'技术方案',report:'阶段报告',review:'评审记录',release:'发布记录',test:'测试报告',notes:'项目记录',spec:'产品规格',code:'编码记录'}
 function statusLabel(state,data={}){
  const code=data.reasonCode
@@ -51,7 +49,6 @@ function reason(e){
  return reasons[e.reasonCode]||statusLabel(e.state,e)
 }
 const statsFor=(t,i)=>t.stageStats?.[i]??(i===t.stage?t:{})
-const runLabel=t=>statusLabel(t.state,statsFor(t,t.stage))
 const badge=(s,data)=>`<span class="pill" ${paint(pal[s]??5)}><i class="dot"></i>${statusLabel(s,data)}</span>`
 const blank=t=>`<div class="empty">${t}</div>`
 const filters={demand:'',machine:'',demandKey:'',machineKey:'',state:'',range:'',query:''}
@@ -121,37 +118,26 @@ function chooseDemand(event,index){
  event.preventDefault()
  viewDemand(current[index])
 }
-// /v1/runs has one cumulative measurement per execution. Never sum stage snapshots.
-function demandUsage(t){
- const distinct=new Map()
- for(const row of all){
-  if(!sameDemand(t,row))continue
-  const key=row.project+'/'+row.device+'/'+row.run
-  const old=distinct.get(key)
-  if(!old||old.occurred<row.occurred)distinct.set(key,row)
- }
- const rows=[...distinct.values()],reported=rows.filter(r=>Number.isSafeInteger(r.tokens)&&r.tokens>=0)
- const total=reported.reduce((sum,r)=>sum+BigInt(r.tokens),0n)
- return {count:rows.length,value:reported.length?total.toLocaleString('zh-CN'):'未知',
-   note:reported.length&&reported.length<rows.length?'已报 '+reported.length+'/'+rows.length+' 次':''}
-}
 function demandList(){
- const groups=new Map()
+ const groups=new Map(),counts=new Map()
+ for(const row of all){
+  const key=demandKey(row)
+  counts.set(key,(counts.get(key)||0)+1)
+ }
  current.forEach((t,i)=>{
   const key=demandKey(t)
   if(!groups.has(key))groups.set(key,{t,i})
  })
  return `<section class="box demand-list spacer"><div class="line panelhead"><div class="flex"><h2>需求列表</h2><span class="count">${groups.size}</span></div><small>${current.length} 次执行 · 按最近活动排序</small></div>
- <div class="demand-grid demand-labels"><span>需求 / 设备</span><span>项目</span><span>最近状态</span><span>阶段进度</span><span>本次耗时</span><span>需求 Token</span><span>最近活动</span></div>
+ <div class="demand-grid demand-labels"><span>需求 / 设备</span><span>项目</span><span>最近状态</span><span>阶段进度</span><span>本次耗时</span><span>最近活动</span></div>
  ${[...groups.values()].map(({t,i})=>{
- const {count,value,note}=demandUsage(t)
+ const count=counts.get(demandKey(t))
  return `<a class="demand-grid demand-entry" href="${esc(detailURL(t))}" onclick="chooseDemand(event,${i})">
  <div class="demand-name"><span class="square" ${paint(pal[t.state])}>${I('terminal',19)}</span><span><b title="${esc(heading(t))}">${esc(heading(t))}</b><small>${esc(t.device)} · ${count} 次执行</small></span></div>
  <span class="demand-project">${esc(t.project)}</span>
  <div>${badge(t.state,statsFor(t,t.stage))}</div>
  <div class="demand-progress"><span>${full[t.stage]} ${t.missing?' · 缺少事件':''}</span><div>${full.map((name,j)=>`<i title="${name} · ${labels[stepStatus(t,j)]}" ${paint(pal[stepStatus(t,j)]??5)}></i>`).join('')}</div></div>
  <div class="demand-elapsed"><small>耗时 </small>${elapsed(t.elapsedMs,clockStart(t))}</div>
- <div class="demand-tokens"><span>Token </span>${value}${note?'<small>'+note+'</small>':''}</div>
  <time>${stamp(t.occurred)}</time>${I('right',18)}</a>`
  }).join('')||blank(all.length?'没有符合筛选条件的需求。':'尚未收到 BuildFlow 技能上报的执行记录。')}</section>`
 }
@@ -164,29 +150,41 @@ function renderDemand(initialStage){
   $('app').innerHTML=back+blank('当前项目中没有这条执行记录。')
   return
  }
- const others=all.filter(d=>sameDemand(t,d)),usage=demandUsage(t)
+ const others=all.filter(d=>sameDemand(t,d))
+ const {signoff}=quality([t])
+ const title=esc(heading(t))
+ const multiProject=others.some(r=>r.project!==t.project),multiDevice=others.some(r=>r.device!==t.device)
+ const context=r=>[multiProject&&r.project,multiDevice&&r.device].filter(Boolean).map(esc).join(' / ')
+ const selector=others.length>1?`<select class="ctrl run-select" aria-label="切换执行" onchange="selectExecution(this.value)">${others.map((r,i)=>`<option value="${all.indexOf(r)}" ${r===t?'selected':''}>${context(r)?context(r)+' · ':''}第 ${others.length-i} 次执行 · ${stamp(r.started??r.occurred)}</option>`).join('')}</select>`:''
  document.title=heading(t)+' · BuildFlow'
- $('app').innerHTML=`<div class="line breadcrumb">${back}<small>${esc(t.project)} / 需求详情</small></div>
- <div class="line demand-title"><h1>${esc(t.sessionTitle||"需求详情")}</h1><label class="flex">切换执行<select class="ctrl run-select" aria-label="切换执行" onchange="selectExecution(this.value)">${others.map(r=>`<option value="${all.indexOf(r)}" ${r===t?'selected':''}>${esc(r.project)} · ${esc(r.run.slice(0,9))} · ${runLabel(r)} · ${stamp(r.occurred)}</option>`).join('')}</select></label></div>
+ $('app').innerHTML=`<div class="line breadcrumb">${back}<small>${esc(t.project)} / 需求详情</small>${selector}</div>
+ <div class="demand-title"><h1 title="${title}">${title}</h1></div>
+ <div class="run-summary">
+ ${badge(t.state,statsFor(t,t.stage))}
+ ${!['completed','done'].includes(t.state)?`<b>${full[t.stage]}</b>`:''}
+ ${measured(t.elapsedMs)?`<span>本次耗时 <b>${elapsed(t.elapsedMs,clockStart(t))}</b></span>`:''}
+ ${signoff?`<span>本人签收 <b>${esc(signed(signoff))}</b></span>`:''}
+ ${observation(t)}</div>
  ${failed?'<p role="alert">同步异常，显示上次读取的记录。</p>':''}
- <div id="delivery"></div><div id="runGraph" hidden></div><section id="runBody" class="box spacer">${blank('正在读取本轮详情…')}</section>`
- window.buildFlowGraph($('runGraph'),[{inline:true,key:t.project+'/'+t.device+'/'+t.run,name:heading(t),trace:t.device+' · '+t.run.slice(0,9),
-  status:t.state,label:runLabel(t),index:t.stage,time:stamp(t.occurred),tokens:usage.value+(usage.note?' · '+usage.note:''),
-  elapsed:clockValue(t.elapsedMs,clockStart(t)),clockStart:clockStart(t),
-  stage:n=>{if(focusRun===t)phase(n);else loadDemand(t,n)},detail:()=> $('runBody').scrollIntoView(),
+ ${t.missing||t.clockError?'<p class="missing">事件缺失或时间异常，部分阶段耗时不可用。</p>':''}
+ <div id="runGraph" hidden></div><div id="runNotice" role="status"></div>`
+ window.buildFlowGraph($('runGraph'),[{inline:true,key:t.project+'/'+t.device+'/'+t.run,
+  stage:n=>{if(focusRun===t)phase(n);else loadDemand(t,n)},
   stages:full.map((name,n)=>stageCard(t,name,n))}])
- loadDemand(t,initialStage)
+ if(initialStage!=null)loadDemand(t,initialStage)
 }
 async function loadDemand(t,stage){
  const serial=++detailRequest
+ $('runNotice').textContent='正在读取阶段资料…'
  try{
   const data=await pages('/v1/runs/'+t.device+'/'+t.run,'events',t.project)
   if(serial!==detailRequest||!atDetail())return
   focusRun=t;events=data.filter(e=>e.payload.kind!=='trace').map(({payload,...e})=>({...e,...payload}))
-  $('delivery').innerHTML=deliveryShelf(t)
-  $('runBody').innerHTML=overviewBody()
-  if(stage!=null)phase(stage)
- }catch{if(serial===detailRequest&&$('runBody'))$('runBody').innerHTML=blank('无法读取此记录，请刷新重试。')}
+  $('runNotice').textContent=''
+  phase(stage)
+ }catch{
+  if(serial===detailRequest&&$('runNotice'))$('runNotice').innerHTML='无法读取阶段资料。<button class="link" onclick="render('+stage+')">重试</button>'
+ }
 }
 async function withTrace(t){
  if('traceId' in t||!t.sessionId||!crypto.subtle)return t
@@ -218,7 +216,7 @@ function material(d){
  const text=esc(d.title||(d.project+' · '+(docs[d.doc]||'文档')))
  if(!verified(d))
  return `<div class="artifact">${text} · ${d.sync==='failed'?'同步失败':'待核验'}</div>`
- return `<a class="artifact" href="${esc(d.url)}" target="_blank" rel="noopener noreferrer"><span class="square" ${paint(0)}>${I('book')}</span><div><b>${text}</b><small>${full[d.stage]} · ${d.run?esc(d.run.slice(0,8))+' · ':''}${d.version?'v'+d.version+' · ':''}已核验</small></div><span class="link">打开飞书 ${I('right',14)}</span></a>`
+ return `<a class="artifact" href="${esc(d.url)}" target="_blank" rel="noopener noreferrer"><span class="square" ${paint(0)}>${I('book')}</span><div><b>${text}</b><small>${d.version?'v'+d.version+' · ':''}已核验</small></div><span class="link">打开飞书 ${I('right',14)}</span></a>`
 }
 function knowledgeRows(){
  const results=knowledge.map((k,i)=>({...k,i})).filter(k=>(!lineOfBusiness||lineOfBusiness===k.product)&&(k.project+' '+k.summary).toLowerCase().includes(knowledgeQuery.toLowerCase().trim()))
@@ -238,13 +236,10 @@ function stageCard(t,name,i){
  const status=stepStatus(t,i),data=t.stageStats?.[i]
  const card={name,compact:['初始','需求','原型','设计','用例','编码','验证','发布','归档'][i],status,label:statusLabel(status,statsFor(t,i))}
  if(!data)return card
- if(status==='stale')return {...card,attempt:data.attempt,version:'旧需求 v'+data.requirementVersion}
+ if(status==='stale')return {...card,attempt:data.attempt}
  const {ms,start}=stageTiming(t,{...data,state:status,stage:i})
  const docs=materials.filter(d=>d.project===t.project&&d.run===t.run&&d.device===t.device&&d.stage===i&&d.attempt===data.attempt&&d.sync==='verified'&&verified(d)).length
- return {...card,docs,attempt:data.attempt,elapsed:clockValue(ms,start),clockStart:start,
-  version:data.promptVersion!=null?'模板 v'+data.promptVersion:data.skillVersion!=null?'技能 v'+data.skillVersion:null,
-  review:data.reviewerPassed==null||status==='superseded'?null:data.reviewerPassed?'评审通过':'评审未过',
-  score:data.reviewerScore}
+ return {...card,docs,attempt:data.attempt,elapsed:measured(ms)?clockValue(ms,start):null,clockStart:start}
 }
 function render(initialStage){
  topBar()
@@ -316,7 +311,6 @@ function show(title,html){
  if(!modal.open)modal.showModal()
  modal.scrollTop=0
 }
-const phasebar=(fn,i)=>`<div class="phasebar">${steps.map((s,j)=>`<button class="${j===i?'chosen':''}" onclick="${fn}(${j})">${s}</button>`).join('')}</div>`
 let focusRun,events
 function openRun(index,stage,t=current[index]){viewDemand(t,stage)}
 function stageTiming(t,end){
@@ -333,7 +327,9 @@ function attemptTiming(rows){
  const end=rows.at(-1)
  if(!end)return {}
  const started=rows.find(e=>e.state==='running')?.occurred
- const current=end===events.findLast(e=>e.kind==='stage')
+ // A historical event may arrive after the current stage snapshot.
+ const attempt=focusRun.stageStats?.[end.stage]?.attempt
+ const current=end.stage===focusRun.stage&&(attempt==null||attempt===end.attempt)
  const result=stageTiming(focusRun,{...end,started,stage:current?end.stage:null})
  if(current&&!focusRun.clockError&&!focusRun.missing&&active(focusRun)&&end.state==='waiting'&&focusRun.state==='waiting'&&end.occurred===focusRun.occurred&&end.occurred<=focusRun.asOf){
   result.wait=rows[rows.findLastIndex(e=>e.state!=='waiting')+1].occurred
@@ -346,78 +342,11 @@ function artifactsFor(stage,attempt){
  return [...links.values()]
 }
 function grades(rows){
-
  return {review:rows.findLast(e=>e.reviewerScore!=null),score:rows.findLast(e=>e.quality!=null)}
-}
-function runHistory(){
- const visits=[]
- for(const e of events){
-  if(e.kind!=='stage')continue
-  const last=visits.at(-1)?.at(-1)
-  if(last?.stage!==e.stage||last.attempt!==e.attempt)visits.push([])
-  visits.at(-1).push(e)
- }
- const name=e=>full[e.stage]+' · 第 '+e.attempt+' 轮'
- const changes={retry:'重试',return:'回退',repeat:'再次执行',addition:'需求追加',revision:'需求修订'}
- return `<h3 class="spacer">轮次与回退</h3><div class="history">${visits.map((rows,index)=>{
-  const e=rows.at(-1),prev=visits[index-1]?.at(-1)
-  const change=rows.find(r=>r.fromStage!=null&&r.fromAttempt!=null)
-  const source=change?{stage:change.fromStage,attempt:change.fromAttempt}:prev
-  const action=changes[change?.changeCode]||(prev?.stage===e.stage?(prev.state==='failed'?'重试':'再次执行'):prev?.stage>e.stage?'回退':null)
-  const origin=source&&action?`<small>${action} · ${name(source)} → ${name(e)}${change?'':'（按事件顺序推断）'}</small>`:''
-  const versions=new Map()
-  for(const d of artifactsFor(e.stage,e.attempt).filter(verified)){
-   if(!versions.has(d.doc))versions.set(d.doc,[])
-   versions.get(d.doc).push('v'+d.version)
-  }
-  const files=[...versions].map(([doc,v])=>docs[doc]+' '+v.join(' → ')).join('、')
-  const {ms,start}=attemptTiming(rows),{score,review}=grades(rows)
-  const summary=[reason(e)===statusLabel(e.state,e)?'':reason(e),score?'质量 '+score.quality:'',review?'评审 '+review.reviewerScore:''].filter(Boolean).join(' · ')
-  return `<button class="visit" onclick="phase(${e.stage},${e.attempt})"><span class="line"><b>${name(e)}</b>${badge(e.state,e)}</span>
-   ${origin}${summary?`<small>${summary}</small>`:''}
-   <span class="line"><small>${stamp(e.occurred)}</small><small>耗时 ${elapsed(ms,start)}</small></span>
-   ${files?`<small>已核验 · ${files}</small>`:''}</button>`
- }).join('')}</div>`
-}
-function timeBreakdown(){
- const rows=events.filter(e=>e.kind==='stage')
- if(!rows.length||focusRun.missing||!measured(focusRun.elapsedMs))return ''
- const sum={running:0,waiting:0,gap:0}
- for(let i=0;i<rows.length;i++){
-  const e=rows[i],next=rows[i+1]?.occurred??focusRun.asOf
-  if(!measured(next)||next<e.occurred)return ''
-  sum[['running','waiting'].includes(e.state)?e.state:'gap']+=next-e.occurred
- }
- const value=k=>elapsed(sum[k],active(focusRun)&&focusRun.state===k?focusRun.asOf-sum[k]:null)
- return '<div class="facts"><div><small>执行状态累计</small>'+value('running')+'</div><div><small>等待状态累计</small>'+value('waiting')+'</div><div><small>阶段与轮次间隔</small>'+value('gap')+'</div><div><small>有记录的阶段轮次</small>'+new Set(rows.filter(r=>r.state!=='skipped').map(r=>r.stage+':'+r.attempt)).size+'</div></div><small>按相邻事件之间的状态统计，执行状态包含工具耗时。</small>'
 }
 function checkResults(name,mask,weights){
  if(!Number.isInteger(mask))return ''
  return '<p class="minor">'+name+' · '+[0,1,2,3].map(i=>'第'+(i+1)+'项'+(mask&(1<<i)?'通过':'未通过')+(weights?.[i]?'（'+Number(weights[i])+' 分）':'')).join(' · ')+'</p>'
-}
-function releaseNote(item){
- if(!item)return ''
- const reason={local:'本机交付',declined:'决定不发布',deferred:'暂缓发布',unknown:'原因未记录'}[item.skipReason]
- return [reason&&'已跳过发布 · '+reason,item.decisionMs!=null&&'等待决策 '+duration(item.decisionMs)].filter(Boolean).join(' · ')
-}
-function deliveryShelf(t){
- const q=quality([t]),stage=n=>t.stageStats?.[n]?.state==='stale'?null:t.stageStats?.[n]
- const release=stage(7),bundle=stage(6)?.packageDigest,revision=stage(5)?.revision
- const item=q.items.find(e=>e.stage===7&&e.attempt===release?.attempt)
- const published=release?.state==='done'&&release.decision==='authorized'&&release.releaseVersion
- const url=published&&release.buildDigest&&/^https:\/\/[a-z0-9-]+(?:\.[a-z0-9-]+)*\.chatgpt\.site$/.test(release.releaseUrl)?release.releaseUrl:null
- const indexed=events.some(e=>e.kind==='knowledge'&&e.product===t.product)
- const verifiedDocs=full.flatMap((name,n)=>stage(n)?artifactsFor(n,stage(n).attempt).filter(verified):[])
- const summary=published?'本人私有站点 v'+release.releaseVersion:release?.state==='skipped'?'未上线 · 本机查看':release?.state==='waiting'?'待确认发布':'尚无发布回执'
- return '<section class="box deliveryShelf"><div class="line"><h2>本次交付</h2><b>'+esc(summary)+'</b></div>'+
- qFacts([['本人签收',signed(q.signoff)],['源码版本',revision||'未记录'],['交付包',bundle?'ZIP · 仅交付设备可取':'未登记'],
- ['知识归档',indexed?'OpenSpec 已归档 · 已索引':stage(8)?.state==='completed'?'归档完成 · 未见站点索引':'尚未归档']])+
- (releaseNote(item)?'<p>'+esc(releaseNote(item))+'</p>':'')+
- (url?'<a class="link" target="_blank" rel="noopener noreferrer" href="'+esc(url)+'">打开私有站点 ↗</a>':'')+
- (bundle||release?.buildDigest?'<details><summary>核对 SHA-256 摘要</summary>'+(bundle?'<p>交付包 · '+esc(bundle)+'</p>':'')+
- (release?.buildDigest?'<p>测试构建 · '+esc(release.buildDigest)+'</p>':'')+'</details>':'')+
- '<div class="receipts">'+(verifiedDocs.map(d=>'<a target="_blank" rel="noopener noreferrer" href="'+esc(d.url)+'">'+
- esc(d.stage===6?'验证报告':full[d.stage])+' · '+esc(docs[d.doc]||'文档')+' v'+d.version+' ↗</a>').join('')||'<small>暂无已核验的飞书产物</small>')+'</div>'+qualitySummary(t)+'</section>'
 }
 function ruleTable(row,review){
  if(!row?.criteria)return ''
@@ -425,65 +354,67 @@ function ruleTable(row,review){
  return reportTable(['评估标准','权重','自动','独立评审'],row.criteria.map((name,i)=>[
   name,row.weights[i]+' 分',verdict(row.checks,i),verdict(review?.reviewerChecks,i)]))
 }
-function overviewBody(){
- const t=focusRun
- const prev=all.find(p=>p.device===t.device&&p.run===t.previousRun&&p.project===t.project)
- return `<div class="detail"><div class="line"><b>${esc(t.project)}</b>${badge(t.state,statsFor(t,t.stage))}</div>${observation(t)}<div class="facts">${[['Session',t.sessionId||'未采集'],['执行编号',t.run],['Langfuse Trace ID',t.traceId||'未采集'],['设备',t.device],['产品类型',t.product?t.product.toUpperCase()+' 端':'未采集'],['研发模式',modes[t.mode]],['本次执行 Token',t.tokens?.toLocaleString('zh-CN')??'未知'],['首次事件',stamp(t.started)],['最近事件',stamp(t.occurred)]].map(([k,v])=>`<div><small>${k}</small>${esc(v)}</div>`).join('')}</div></div>
- ${t.clockError?'<p class="missing">事件时间倒退，无法核实本次耗时。</p>':timeBreakdown()}
- ${t.sessionId?`<p><button class="link" onclick="sameSession()">查看同一需求的全部执行（${all.filter(r=>r.sessionId===t.sessionId).length}）</button></p>`:''}
- ${t.previousRun?`<p>上一轮 ${prev?`<button class="link" onclick="previous()">${esc(t.previousRun)}</button>`:esc(t.previousRun)}</p>`:''}
- ${t.missing?`<p class="missing">缺少 ${t.missing} 个序号，等待补报。</p>`:''}
- <div class="line spacer"><h3>阶段耗时</h3><small>各阶段最近一轮</small></div>${full.map((n,i)=>{
- const rows=events.filter(e=>e.kind==='stage'&&e.stage===i),s=stepStatus(t,i)==='stale'?'stale':rows.at(-1)?.state||stepStatus(t,i)
- const {ms,start,at}=attemptTiming(rows.filter(e=>e.attempt===rows.at(-1)?.attempt))
- const total=t.elapsedMs,left=at!=null&&total>0?Math.max(0,Math.min(99,(at-t.started)*100/total)):null
- return `<button class="stage inspect" onclick="phase(${i})"><em>${n}</em><div class="rail">${left!=null&&measured(ms)?`<i style="left:${left}%;width:${Math.min(100-left,Math.max(1,ms*100/total))}%;background:${s==='failed'?'#dc4656':'#02947f'}"></i>`:''}</div>${badge(s,rows.at(-1))}<span class="minor">${elapsed(ms,start)}</span>${I('right')}</button>`
- }).join('')}${runHistory()}<div class="foot">只读快照 · 请在 Codex 中处理确认和重试</div>`
-}
-function sameSession(){
- const session=focusRun.sessionId;selectedProject='';go(1,true);filters.query=session;render();refresh()
-}
-function previous(){
- const t=focusRun;viewDemand(all.find(p=>p.device===t.device&&p.run===t.previousRun&&p.project===t.project))
-}
 function versions(row,score){
  if(!row)return ''
- const values=[({langfuse:'Langfuse 在线',local:'本地备份',cache:'缓存快照'}[row.resourceSource]||(row.rubricVersion===0?'本地备份':'来源未记录')),row.rootVersion!=null&&'主技能 v'+row.rootVersion,row.product&&row.product.toUpperCase()+' 端',row.skillVersion!=null&&'技能 v'+row.skillVersion,
+ const values=[({langfuse:'Langfuse 在线',local:'本地备份',cache:'缓存快照'}[row.resourceSource]||(row.rubricVersion===0?'本地备份':'')),row.rootVersion!=null&&'主技能 v'+row.rootVersion,row.product&&row.product.toUpperCase()+' 端',row.skillVersion!=null&&'技能 v'+row.skillVersion,
   row.promptVersion!=null&&'模板 v'+row.promptVersion,row.rubricVersion!=null&&'评估标准 '+(row.rubricVersion?'v'+row.rubricVersion:'本地备份'),
   score?.threshold!=null&&'达标线 '+score.threshold]
  return values.filter(Boolean).join(' · ')
 }
+function originNote(rows){
+ const first=rows[0]
+ if(!first)return ''
+ const explicit=rows.find(e=>e.fromStage!=null&&e.fromAttempt!=null)
+ const prev=events.slice(0,events.indexOf(first)).findLast(e=>e.kind==='stage')
+ const actions={retry:'重试',return:'回退',repeat:'再次执行',addition:'需求追加',revision:'需求修订'}
+ const inferred=prev?.stage===first.stage?(prev.state==='failed'?'重试':'再次执行'):prev?.stage>first.stage?'回退':null
+ const action=explicit?actions[explicit.changeCode]:inferred
+ if(!action)return ''
+ return `<p class="minor">${action} · ${full[explicit?.fromStage??prev.stage]} · 第 ${explicit?.fromAttempt??prev.attempt} 轮${explicit?'':'（按事件顺序推断）'}</p>`
+}
+function assessment(row,score,review,item){
+ const rules=ruleTable(score,review)||(checkResults('自动检查',score?.checks,score?.weights)+checkResults('独立评审',review?.reviewerChecks,score?.weights))
+ const info=versions(row,score)
+ const edits=item?.changes.map(c=>`${scoreReason[c.reason]||'复评'}${c.delta==null?'':(c.delta>0?' +':' ')+c.delta}`).join(' · ')
+ const adjusted=edits||item?.points?`<p>${esc(edits)}${item.points?' 归因扣分 '+item.points:''}${item.adjusted!=null?' · 调整后 '+item.adjusted+' 分':''}</p>`:''
+ const details=rules+(info?`<p class="minor">${esc(info)}</p>`:'')
+ if(!score&&!review&&!adjusted&&!details)return ''
+ return `<section class="node-review">
+ ${score?`<p>自动检查 <b>${score.quality} / 100</b></p>`:''}
+ ${review?`<p>独立评审 <b>${review.reviewerPassed?'已通过':'需要修改'} · ${review.reviewerScore} / 100</b></p>`:''}
+ ${adjusted}${details?`<details><summary>评估标准与版本</summary>${details}</details>`:''}</section>`
+}
 function phase(i,n){
- const part=events.filter(e=>e.stage===i),attempts=Array.from(new Set(part.map(e=>e.attempt))).sort((a,b)=>a-b)
- n??=part.findLast(e=>e.kind==='stage')?.attempt??attempts.at(-1)
+ const part=events.filter(e=>e.stage===i&&['stage','artifact','evidence'].includes(e.kind))
+ const attempts=[...new Set(part.map(e=>e.attempt).filter(Number.isInteger))].sort((a,b)=>a-b)
+ const stats=focusRun.stageStats?.[i],status=stepStatus(focusRun,i)
+ const currentAttempt=stats?.attempt??attempts.at(-1)
+ n??=currentAttempt
  const rows=part.filter(e=>e.attempt===n&&e.kind==='stage'),latest=rows.at(-1)
  const links=artifactsFor(i,n)
  const related=materials.filter(d=>d.project===focusRun.project&&d.stage===i&&!d.run&&!links.some(l=>l.url===d.url))
  const proofs=part.filter(e=>e.attempt===n&&e.kind==='evidence')
- const tokens=part.filter(e=>e.attempt===n&&e.tokens!=null).at(-1)?.tokens
- const item=quality([focusRun]).items.find(a=>a.stage===i&&a.attempt===n)
- const historical=stepStatus(focusRun,i)==='stale'||n<focusRun.stageStats?.[i]?.attempt
- const {review,score}=grades(rows),versionInfo=versions(latest,score)
+ const q=quality([focusRun]),item=q.items.find(a=>a.stage===i&&a.attempt===n)
+ const latestAttempt=n===currentAttempt&&status!=='stale'
+ const {review,score}=grades(rows)
  const {ms,start,wait}=attemptTiming(rows)
- show('阶段详情',`<div class="line spacer"><button class="link" onclick="document.getElementById('modal').close()">返回执行详情</button><small>${esc(focusRun.project)}</small></div>${observation(focusRun)}${phasebar('phase',i)}
- <div class="line"><h2>${full[i]}</h2>${badge(latest?.state||(n!=null?'unknown':stepStatus(focusRun,i)),latest)}</div>
- <div class="rounds spacer">${attempts.map(a=>`<button class="${a===n?'chosen':''}" aria-pressed="${a===n}" onclick="phase(${i},${a})">第 ${a} 轮</button>`).join('')}</div>
- ${historical?'<p class="missing">这是历史产物，当前需求版本需要重新确认。</p>':''}
- ${latest?.requirementVersion?'<p class="minor">需求 v'+latest.requirementVersion+'</p>':''}
- ${latest?.releaseVersion?'<p class="minor">私有发布 v'+latest.releaseVersion+'</p>':''}
- ${item?.decision?'<p class="minor">'+({accepted:'用户已接受',rejected:'用户已拒绝',authorized:'已授权私有发布'}[item.decision])+'</p>':''}
- ${item&&(item.points||item.changes.length)?scoreTable([item]):''}
- ${!latest?blank(stepStatus(focusRun,i)==='idle'?'本阶段尚未开始':'未采集到本阶段的执行记录'): `<div class="detail"><div class="line"><b>${reason(latest)}</b><span>本轮耗时 ${elapsed(ms,start)}</span></div>${wait!=null?`<small>已等待 ${elapsed(null,wait)}</small>`:''}${latest.revision?'<small>代码版本 '+esc(latest.revision)+'</small>':''}</div>`}
- ${proofs.length?'<h3 class="spacer">历史资料</h3>'+proofs.map(e=>'<div class="log"><time>'+stamp(e.committed)+'</time>项目提交 '+esc(e.revision.slice(0,10))+'</div>').join('')+'<p class="minor">时间来自项目提交，不能据此确认本轮执行结果或耗时。</p>':''}
- ${score||tokens!=null?'<div class="facts"><div><small>阶段质量</small>'+(score?score.quality+' / 100':'未评估')+'</div><div><small>截至此时的累计 Token</small>'+(tokens??'未知')+'</div></div>':''}
- ${review?`<p class="minor">独立评审 · ${review.reviewerPassed?'已通过':'需要修改'} · ${review.reviewerScore} / 100</p>`:''}
- ${ruleTable(score,review)}
- ${i===7?'<p>'+esc(releaseNote(item))+'</p>':''}
- ${checkResults('自动检查',score?.checks,score?.weights)}${checkResults('独立评审',review?.reviewerChecks,score?.weights)}
- ${versionInfo?`<p class="minor">${esc(versionInfo)}</p>`:''}
- <h3 class="spacer">阶段产物</h3>${links.map(material).join('')||'<p class="minor">暂无关联产物</p>'}
- ${related.length?'<h3 class="spacer">项目参考资料</h3>'+related.map(material).join(''):''}
- <h3 class="spacer">执行事件</h3>${rows.map(e=>`<div class="log"><time>${stamp(e.occurred)}</time>${reason(e)}${e.reviewerScore!=null?' · 独立评审 '+e.reviewerScore:''}</div>`).join('')}`)
+ const skip={local:'本机交付',declined:'决定不发布',deferred:'暂缓发布'}[item?.skipReason]
+ const decision={accepted:'用户已接受',rejected:'用户已拒绝',authorized:'已授权私有发布'}[item?.decision]
+ const result=skip||decision
+ show(full[i],`<div class="node-info">
+ ${attempts.length>1?`<div class="rounds">${attempts.map(a=>`<button class="${a===n?'chosen':''}" aria-pressed="${a===n}" onclick="phase(${i},${a})">第 ${a} 轮</button>`).join('')}</div>`:''}
+ ${status==='stale'?'<p class="missing">需求已修订，本阶段需要重新确认。</p>':''}
+ ${!latest?`<p class="minor">${status==='idle'?'本阶段尚未开始':'未采集到本阶段的执行记录'}</p>`:
+ `<div class="phase-state"><b ${paint(pal[latest.state]??5)}>${esc(reason(latest))}</b>
+ ${measured(ms)?`<span>本轮耗时 ${elapsed(ms,start)}</span>`:''}${wait!=null?`<span>已等待 ${elapsed(null,wait)}</span>`:''}</div>`}
+ ${originNote(rows)}
+ ${result?`<p>${esc(result)}</p>`:''}
+ ${links.length?`<section><h3>阶段产物</h3>${links.map(material).join('')}</section>`:''}
+ ${i===6&&latestAttempt&&q.cases.length?`<p class="test-result">本次执行 · 用例通过 ${q.passed}/${q.cases.length}${q.recovered?' · 复测恢复 '+q.recovered+' 项':''}</p>`:''}
+ ${assessment(latest&&stats?.attempt===n?{...stats,...latest}:latest,score,review,item)}
+ ${proofs.length?`<p class="minor">历史资料 · ${stamp(proofs.at(-1).committed)}，不能据此确认本轮执行结果或耗时。</p>`:''}
+ ${related.length?'<section><h3>项目参考资料</h3>'+related.map(material).join('')+'</section>':''}
+ </div>`)
 }
 tab=params().get('view')==='records'?1:params().get('view')==='knowledge'?2:0
 if(history.state?.filters)Object.assign(filters,history.state.filters)

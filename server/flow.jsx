@@ -25,14 +25,15 @@ function Icon({symbol,size=17}){
 const stateNames={done:'已完成',completed:'已完成',failed:'异常',waiting:'待确认',running:'执行中',skipped:'已跳过',unknown:'未采集',idle:'未开始',evidence:'有历史资料'}
 const done=s=>s==='done'||s==='completed'
 function Stage({data,sourcePosition,targetPosition}){
- const {stage,name,status,docs,short,label,version,attempt,elapsed,clockStart,review,score}=data
+ const {stage,name,status,docs,short,label,attempt,elapsed,clockStart}=data
+ const showTime=done(status)&&elapsed
+ const title=label||stateNames[status]
  return <div className={'bf-card bf-'+status+(attempt?' bf-measured':'')}>
   {stage>0&&<Handle position={targetPosition} type="target"/>}
-  <div className="bf-card-title"><span className="bf-icon"><Icon symbol={stage} size={19}/></span><strong>{short||name}</strong><span className="bf-num">{String(stage+1).padStart(2,'0')}</span></div>
-  <div className="bf-meta"><span className="bf-status">{done(status)?<Icon symbol="ok" size={14}/>:<i/>}{label||stateNames[status]}</span>
+  <div className="bf-card-title"><span className="bf-icon"><Icon symbol={stage} size={19}/></span><strong>{short||name}</strong><span className="bf-num">{attempt>1?'第'+attempt+'轮':String(stage+1).padStart(2,'0')}</span></div>
+  <div className="bf-meta"><span className="bf-status" title={title}>{done(status)?<Icon symbol="ok" size={14}/>:<i/>}{showTime?elapsed:title}</span>
   {docs>0&&<span className="bf-doc" title={docs+(data.demo?' 份演示产物':' 份本轮已核验产物')}><Icon symbol="doc" size={14}/>{docs}</span>}</div>
-  {attempt!=null&&<div className="bf-stage-data"><span>第 {attempt} 轮</span><span data-start-ms={clockStart}>{elapsed}</span></div>}
-  {(version||review)&&<div className="bf-stage-data"><span>{version}</span><span title={score==null?undefined:'独立评审 '+score+' / 100'}>{review}</span></div>}
+  {elapsed&&!showTime&&<div className="bf-stage-data"><span data-start-ms={clockStart}>{elapsed}</span></div>}
   {stage<8&&<Handle position={sourcePosition} type="source"/>}
  </div>
 }
@@ -42,15 +43,15 @@ const preferred={padding:{top:'24px',bottom:'62px',left:'4%',right:'4%'},maxZoom
 function layout(data,dense,mobile,places){
  const cols=dense?3:5
  const detailed=data.some(d=>d.attempt!=null)
- const w=mobile?134:204,h=detailed?130:mobile?98:102
- const x=w+(mobile?detailed?20:26:52),y=h+(mobile?detailed?26:40:65)
+ const w=mobile?134:204,h=detailed?108:mobile?98:102
+ const x=w+(mobile?detailed?20:26:52),y=h+(mobile?detailed?26:40:detailed?45:65)
  const nodes=data.map((d,i)=>{
   const row=Math.floor(i/cols), col=i%cols,rev=row%2
   const px=(rev?cols-1-col:col)*x
   return {id:String(i),type:'stage',position:places[i]||{x:px,y:row*y},
    data:{...d,stage:i,short:mobile?d.compact:null},width:w,height:h,
    targetPosition:col===0?Top:rev?Right:Left,sourcePosition:col===cols-1?Bottom:rev?Left:Right,
-   ariaLabel:[d.name,d.label||stateNames[d.status],d.version,d.review,d.docs?d.docs+(d.demo?' 份演示产物':' 份本轮已核验产物'):''].filter(Boolean).join(' · ')}
+   ariaLabel:[d.name,d.label||stateNames[d.status],d.attempt>1?'第'+d.attempt+'轮':'',d.docs?d.docs+(d.demo?' 份演示产物':' 份本轮已核验产物'):''].filter(Boolean).join(' · ')}
  })
  const edges=data.slice(1).map((d,i)=>{
   const connected=done(data[i].status)&&!['unknown','idle','skipped','evidence','stale'].includes(d.status)
@@ -123,10 +124,10 @@ function Board({item}){
   return ()=>{document.body.classList.remove('bf-expanded');window.removeEventListener('keydown',close)}
  },[wide])
  return <section className={'box bf-wrap'+(wide?' bf-wide':'')}>
- <div className="bf-detailhead">
+ {!item.inline&&<div className="bf-detailhead">
   <div className="bf-row">
    <div className="bf-name"><h2>{item.name}</h2><span className={'bf-tag bf-'+item.status}>{item.label||stateNames[item.status]}</span></div>
-   {!item.inline&&<button className="link" onClick={item.detail}>执行详情 <span aria-hidden="true">›</span></button>}
+   <button className="link" onClick={item.detail}>执行详情 <span aria-hidden="true">›</span></button>
   </div>
   <p className="bf-summary">{item.trace}</p>
   <div className="bf-context">
@@ -134,9 +135,9 @@ function Board({item}){
    <span>耗时 <b data-start-ms={item.clockStart}>{item.elapsed}</b></span>
    <span>需求 Token <b>{item.tokens}</b></span>
   </div>
- </div>
+ </div>}
  <ReactFlowProvider><Canvas item={item} wide={wide} toggle={()=>setWide(!wide)}/></ReactFlowProvider>
- <div className="bf-help"><span><Icon symbol="doc" size={15}/>点击节点查看轮次和资料</span><span>最近上报 {item.time}</span></div>
+ <div className="bf-help"><span><Icon symbol="doc" size={15}/>点击节点查看轮次和资料</span>{!item.inline&&<span>最近上报 {item.time}</span>}</div>
  </section>
 }
 const host=document.createElement('div')

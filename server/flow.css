@@ -45,8 +45,11 @@
  .bf-tag{padding:3px 5px}
  .bf-help{padding:10px 12px;font-size:12px}
 }
-.bf-measured{padding:11px 14px}
-.bf-stage-data{display:flex;justify-content:space-between;gap:4px;font-size:13px;color:#536780;white-space:nowrap}
+.bf-measured{padding:13px 14px}
+.bf-measured .bf-status{font-variant-numeric:tabular-nums}
+.bf-measured:is(.bf-done,.bf-completed){padding-block:16px}
+.bf-measured .bf-num{white-space:nowrap}
+.bf-stage-data{display:flex;justify-content:flex-end;font-size:13px;color:#536780;white-space:nowrap}
 .bf-stage-data span{overflow:hidden;text-overflow:ellipsis}
 @container(max-width:549px){
  .bf-canvas{height:clamp(355px,110cqw,530px)}
@@ -57,7 +60,9 @@
  .bf-help{flex-wrap:wrap;gap:4px}
  .bf-ctrl{right:8px;bottom:9px}
  .bf-measured{padding:10px 8px}
- .bf-measured .bf-meta{font-size:14px}
+ .bf-measured .bf-meta{font-size:13px}
+ .bf-measured .bf-status{gap:2px}
+ .bf-measured .bf-num{font-size:11px}
  .bf-measured .bf-doc{padding:1px 3px;gap:2px}
  .bf-measured .bf-stage-data{font-size:14px;line-height:1.25}
 }
