@@ -1,5 +1,6 @@
 """Local BuildFlow scheduler. Codex supplies work and user decisions, Flow transports metadata."""
 import argparse
+import sqlite3
 import errno
 import fcntl
 import hashlib
@@ -686,7 +687,7 @@ class Engine:
         else:
             raise ValueError('Unknown action')
 
-    def _checkpoint(self):
+    def _checkpoint(self, retry=False):
         # OpenSpec is maintained by local opt-in only. A failed projection cannot undo a task event.
         try:
             from specs import sync
@@ -699,6 +700,12 @@ class Engine:
                 self.data['knowledge_index']=publish(self.client,self.data['run'],self.data)
             except (OSError,ValueError,KeyError,RuntimeError) as error:
                 self.data['knowledge_index']=dict(status='pending',reason=type(error).__name__)
+        if not self.data.get('handbook') or self.step['state']=='completed' or retry:
+            try:
+                from knowledge import handbook
+                self.data['handbook'] = handbook(self.client, self.data)
+            except (OSError, ValueError, TypeError, KeyError, RuntimeError, sqlite3.Error):
+                self.data['handbook'] = dict(status='pending', reason='workspace_check')
         self._save()
         return self._view()
 
@@ -709,6 +716,7 @@ class Engine:
         if view['delivery']['site'] in ('unconfigured','unbound'):
             view['delivery']['warning']='站点未配置或未绑定本次执行。事件仅保存在本机。请核对工作区站点连接。'
         view['review_required'] = d.get('review_required', False)
+        view['handbook'] = d.get('handbook', dict(status='uninitialized'))
         view['knowledge_index']=d.get('knowledge_index',dict(status='disabled'))
         view['openspec'] = d.get('openspec', dict(status='disabled'))
         view['history'] = [{k: step[k] for k in ('stage', 'attempt', 'state', 'reason', 'sync', 'sync_error',
@@ -766,7 +774,7 @@ class Engine:
                     backfill=enabled and step.get('sync')=='disabled' and step['state'] in ('done','completed')
                     if retry or backfill:
                         self._archive(step)
-                return self._checkpoint()
+                return self._checkpoint(retry=True)
             if action == 'resume':
                 if self.client.db.execute('SELECT closed FROM sessions WHERE run=?', (run,)).fetchone()[0] == 0:
                     self.client.renew(run)

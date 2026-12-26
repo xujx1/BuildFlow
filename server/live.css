@@ -95,3 +95,10 @@ a{text-decoration:none}.demo{display:inline-flex;align-items:center} .stats{grid
 .kb-row summary{font-size:13px;cursor:pointer;color:#007665;margin-top:13px}
 .kb-row details .kb-note{border-top:1px solid var(--line);margin-top:10px;padding-top:2px}
 .kb-note b,.kb-note button,.kb-note a{font-size:14px}
+.demand-labels .scope{display:block;width:100%;max-width:100%;min-width:0;height:28px;padding:0 3px;border:none;background:transparent;color:#52647d;font-size:12px}
+.demand-labels .scope:focus-visible{outline:2px solid #007665}
+@media(max-width:720px){
+ .demand-grid.demand-labels{display:flex;padding-block:4px;justify-content:flex-end}
+ .demand-labels>span:not(:nth-child(2)){display:none}
+ .demand-labels>span:nth-child(2){max-width:100%}
+}

@@ -304,19 +304,17 @@ return `<button class="step" aria-label="${full[i]} · ${states[s]||'未开始'}
 }
 const project=t=>`<div class="project">${tile(t.p)}<div><b>${projects[t.p][0]}</b><small>${t.title}</small></div></div>`
 const empty='<div class="empty">没有符合条件的执行记录</div>'
-const demoSearch='<div id="demandBox" class="fuzzy"></div><div id="machineBox" class="fuzzy"></div>'
+const demoSearch='<div id="demandBox" class="fuzzy"></div>'
 function searchDemo(){
  const scoped=active()
  const demands=groupOptions(scoped.map(t=>[session(t),t.title,trace(t),rid(t)]))
- const devices=groupOptions(scoped.map(t=>[machines[t.d],machines[t.d]]))
  const update=()=>{
-  const d=matchKeys(demands,'demand',lookup),m=matchKeys(devices,'machine',lookup)
-  const out=scoped.filter(t=>d.has(session(t))&&m.has(machines[t.d]))
+  const d=matchKeys(demands,'demand',lookup)
+  const out=scoped.filter(t=>d.has(session(t)))
   if(!tab)document.getElementById('demoFiltered').innerHTML=flow(out)
   else document.getElementById('results').innerHTML=rows(out)
  }
  filterBox('demand','需求',demands,lookup,update)
- filterBox('machine','设备',devices,lookup,update)
  update()
 }
 function flow(all){

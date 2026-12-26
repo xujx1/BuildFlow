@@ -64,6 +64,64 @@ class Knowledge(unittest.TestCase):
     def publish(self, data=None):
         return kb.publish(self.client, self.run, self.data if data is None else data)
 
+    def test_local_handbook_merges_topics_and_never_uploads_without_authorization(self):
+        (self.root/'package.json').write_text('{"name":"private-name"}')
+        first = dict(self.data, steps=[])
+        with patch('feishu_mcp.cli', side_effect=AssertionError):
+            self.assertEqual(kb.handbook(self.client, first)['version'], 1)
+            self.assertEqual(kb.handbook(self.client, self.data)['version'], 2)
+            self.assertEqual(kb.handbook(self.client, self.data)['version'], 2)
+            other = self.client.start('buildflow')
+            changed = deepcopy(self.data)
+            changed['run'] = other
+            changed['steps'][-1]['knowledge'] = '检索范围：只在当前项目内匹配已授权的知识条目。'
+            kb.handbook(self.client, changed)
+            changed['run'] = self.client.start('buildflow')
+            changed['steps'][-1]['knowledge'] = '检索范围：按当前项目和产品端筛选知识条目。'
+            self.assertEqual(kb.handbook(self.client, changed)['version'], 4)
+            kb.handbook(self.client, dict(first, product='b'))
+        body = (self.folder/'handbook-c.md').read_text()
+        self.assertIn('Node.js', body)
+        self.assertIn(SUMMARY, body)
+        self.assertNotIn('private-name', body)
+        self.assertNotIn('只在当前项目', body)
+        self.assertIn('按当前项目', body)
+        self.assertNotIn(GOAL, body)
+        self.assertNotIn(SUMMARY, (self.folder/'handbook-b.md').read_text())
+
+    def test_handbook_verified_publish_and_retry(self):
+        self.enable()
+        self.approval['automatic']['run'] = '*'
+        self.write_json('approved.json', self.approval)
+        docs, events = [], []
+        def fake(*args, root):
+            if args[0]=='drive':
+                docs.append((root/args[args.index('--file')+1]).read_text())
+                return {'url': URL}
+            return {'document': {'content': docs[-1]}}
+        def send(e):
+            events.append(e)
+            if len(events)==1:
+                raise OSError()
+        self.client.sender = send
+        with patch('feishu_mcp.cli',side_effect=fake):
+            initial = dict(self.data,steps=[])
+            self.assertEqual(kb.handbook(self.client, initial)['status'],'pending')
+            self.assertEqual(kb.handbook(self.client, initial)['status'],'synced')
+            self.assertEqual(events[0],events[1])
+            with self.assertRaisesRegex(kb.Refused,'missing_reviewed_fact'):
+                kb.handbook(self.client,dict(self.data,knowledge_index=dict(status='recorded')))
+            self.assertEqual(len(docs),1)
+            self.assertEqual(self.publish()['status'],'recorded')
+            self.data['knowledge_index'] = dict(status='recorded')
+            for _ in range(2):
+                self.assertEqual(kb.handbook(self.client, self.data)['status'],'synced')
+        self.assertEqual(len(docs),2)
+        self.assertEqual(events[-1]['seq'],2)
+        self.assertEqual(events[-1]['run'],'@baseline-c')
+        self.assertIn(SUMMARY, docs[-1])
+        self.assertNotIn(GOAL,str(docs))
+
     def test_opt_in_and_exact_event(self):
         self.assertEqual(self.publish(), dict(status='disabled'))
         self.record.assert_not_called()

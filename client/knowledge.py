@@ -171,6 +171,141 @@ def publish(client, run, data):
         return dict(status='refused', reason='invalid_evidence')
 
 
+def merge_fact(book, run, summary, root):
+    """A named fact replaces its topic, and replaying an old run never rolls it back."""
+    if not summary or run in book['runs']:
+        return
+    match = re.match(r'^([\u3400-\u9fffA-Za-z0-9 ]{2,20})[：:](.+)$', summary)
+    key = match[1].strip() if match else summary
+    from installer import inventory
+    current = inventory(root)
+    if book['facts'].get(key) != summary or book['inventory'] != current:
+        book['inventory'] = current
+        book['facts'].pop(key, None)
+        book['facts'][key] = summary
+        book['version'] += 1
+    book['runs'].append(run)
+
+
+def handbook_text(book, name):
+    parts = ['# ' + name + ' · v' + str(book['version']), '## 项目概况', *book['inventory']]
+    groups = {}
+    for fact in book['facts'].values():
+        section = next((label for pattern, label in [
+            ('接口|存储|数据库|架构|依赖', '架构与数据'),
+            ('测试|验证|验收|复测', '验证方法'),
+            ('发布|部署|运维|回退', '发布与维护')
+        ] if re.search(pattern, fact)), '功能与业务规则')
+        groups.setdefault(section, []).append(fact)
+    for section, facts in groups.items():
+        parts.extend(['## ' + section, *facts])
+    return '\n\n'.join(parts) + '\n'
+
+
+def sync_handbook(client, root, location, state, folder):
+    """Persist a stable receipt across readback failures and event retries."""
+    import tempfile
+    import time
+    from feishu_mcp import cli
+    cloud = state['shared']
+    product = state['product']
+    name = client.project + ' · ' + product.upper() + ' 端应用知识库'
+    while state.get('sent', 0) < cloud['version']:
+        if 'pending' not in state:
+            version = cloud['version']
+            title = name + ' · v' + str(version)
+            body = handbook_text(cloud, name)
+            markers = [title, *cloud['inventory'], *cloud['facts'].values()]
+            state['pending'] = dict(version=version, markers=markers,
+                                    occurred=int(time.time()*1000))
+            save(location, state)
+            with tempfile.TemporaryDirectory(dir=client.folder) as temp:
+                file = Path(temp)/'handbook.md'
+                file.write_text(body, encoding='utf-8')
+                result = cli('drive', '+import', '--type', 'docx', '--folder-token', folder,
+                             '--file', str(file.relative_to(root)), '--name', title, root=root)
+            require(re.fullmatch(URL, result['url']), 'untrusted_link')
+            state['pending']['url'] = result['url']
+            save(location, state)
+        pending = state['pending']
+        require('url' in pending, 'check_import_receipt')
+        url = pending['url']
+        require(re.fullmatch(URL, url), 'untrusted_link')
+        if 'event' not in pending:
+            content = cli('docs', '+fetch', '--doc', url, root=root)['document']['content']
+            require(all(m in content for m in pending['markers']), 'readback_incomplete')
+            lines = pending['markers'][1:]
+            summary = ('应用概况与维护说明。' + ' '.join(reversed(lines)))[:480].strip()
+            pending['event'] = dict(skill='buildflow', run='@baseline-'+product,
+                                    seq=pending['version'], occurred=pending['occurred'],
+                                    payload=dict(kind='baseline', project=client.project,
+                                                 product=product, summary=summary, url=url))
+            save(location, state)
+        client.sender(pending['event'])
+        state['sent'] = pending['version']
+        state['url'] = url
+        del state['pending']
+        save(location, state)
+
+
+def handbook(client, data):
+    """Maintain an offline edition and a separate edition for verified, opted-in facts."""
+    import subprocess
+    from installer import inventory
+    from feishu_mcp import locked, write
+    root = client.folder.parent.resolve(strict=True)
+    project, product, run = data['project'], data['product'], data['run']
+    require(project == client.project and product in ('b', 'c')
+            and (config(root, 'project.json') or {}).get('project') == project, 'handbook_scope')
+    client.session(run, flush=True)
+    scope = dict(root=str(root), project=project, product=product)
+    filename = 'handbook-' + product
+    location = checked(root, client.folder / (filename+'.json'))
+    last = data['steps'][-1] if data['steps'] else {}
+    fact = None
+    if last.get('stage') == 8 and last.get('state') == 'completed' and last.get('evaluation', {}).get('passed') is True:
+        if safe_summary(last.get('knowledge'), data):
+            fact = last['knowledge']
+    with locked(checked(root, client.folder/'handbook-lock')):
+        state = config(root, filename+'.json')
+        if state is None:
+            def edition():
+                return dict(version=1, inventory=inventory(root), facts={}, runs=[])
+            state = dict(scope, local=edition(), shared=edition())
+        require(all(state.get(k)==v for k,v in scope.items()), 'handbook_scope')
+        local = state['local']
+        merge_fact(local, run, fact, root)
+        save(location, state)
+        body = handbook_text(local, project + ' · ' + product.upper() + ' 端应用知识库')
+        write(checked(root, client.folder/(filename+'.md')), body.encode('utf-8'))
+        result = dict(status='local', version=local['version'])
+        if configure(root, project) != 'enabled':
+            return result
+        cfg = config(root, 'approved.json') or {}
+        if not authorized(cfg, root, project, '*'):
+            return dict(result, reason='project_authorization')
+        folder = cfg['folder']
+        require(state.setdefault('folder', folder) == folder, 'folder_mismatch')
+        if fact and data.get('knowledge_index', {}).get('status') == 'recorded':
+            recorded = client.db.execute("""SELECT 1 FROM queue WHERE run=?
+                AND json_extract(event,'$.payload.kind')='knowledge'
+                AND json_extract(event,'$.payload.project')=?
+                AND json_extract(event,'$.payload.product')=?
+                AND json_extract(event,'$.payload.summary')=?
+                AND json_extract(event,'$.payload.attempt')=?""",
+                (run, project, product, fact, last['attempt'])).fetchone()
+            require(recorded, 'missing_reviewed_fact')
+            merge_fact(state['shared'], run, fact, root)
+        save(location, state)
+        if not client.sender or not client.permitted(run, 0):
+            return dict(result, reason='site_unbound')
+        try:
+            sync_handbook(client, root, location, state, folder)
+        except (ValueError, OSError, KeyError, RuntimeError, subprocess.SubprocessError) as error:
+            return dict(result, status='pending', reason=str(error) if isinstance(error, Refused) else 'sync_failed')
+        return dict(result, status='synced', siteVersion=state['sent'])
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('action', choices=['enable', 'disable', 'status'])

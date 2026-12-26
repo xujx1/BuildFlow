@@ -210,6 +210,27 @@ def skills(root, install=False):
         yield path, target
 
 
+def inventory(root):
+    """Only fixed project conventions, never code, private filenames or file contents."""
+    groups = {
+        '技术栈': [('package.json', 'Node.js'), ('pyproject.toml', 'Python'),
+                  ('requirements.txt', 'Python'), ('go.mod', 'Go'), ('Cargo.toml', 'Rust'),
+                  ('pom.xml', 'Java'), ('build.gradle', 'Gradle'), ('tsconfig.json', 'TypeScript')],
+        '应用结构': [('src', '应用源码'), ('client', '客户端'), ('server', '服务端'),
+                  ('web', '网页'), ('app', '应用入口'), ('api', '接口'), ('public', '静态资源'),
+                  ('drizzle', '数据库迁移'), ('migrations', '数据库迁移')],
+        '维护与验证': [('README.md', '项目说明'), ('docs', '文档'), ('openspec', '需求规范'),
+                    ('test', '测试'), ('tests', '测试'), ('e2e', '端到端测试')]
+    }
+    lines = []
+    for label, entries in groups.items():
+        found = dict.fromkeys(name for key, name in entries
+                              if not (root/key).is_symlink() and (root/key).exists())
+        if found:
+            lines.append(label + '包含' + '、'.join(found) + '。')
+    return lines or ['项目尚未识别到常见应用入口，首个需求归档后补充已验证的功能。']
+
+
 def install(root, feed):
     root, feed = location(root), feed_path(feed)
     base = root/'.buildflow'
@@ -222,6 +243,9 @@ def install(root, feed):
         (base/'releases').mkdir(mode=0o700)
         name = fetch(base, feed)
         switch(base, 'current', name)
+        (base/'application.md').write_text(
+            '# 应用知识库 · v1\n\n' + '\n\n'.join(inventory(root)) +
+            '\n\n首次运行后，请按产品端查阅工作区内的应用知识库。\n', encoding='utf-8')
         (base/'feed.json').write_bytes(encode(str(feed)))
         (base/'bootstrap.py').write_bytes(Path(__file__).read_bytes())
         (base/'run').write_bytes(RUN)

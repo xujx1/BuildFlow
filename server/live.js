@@ -51,7 +51,7 @@ function reason(e){
 const statsFor=(t,i)=>t.stageStats?.[i]??(i===t.stage?t:{})
 const badge=(s,data)=>`<span class="pill" ${paint(pal[s]??5)}><i class="dot"></i>${statusLabel(s,data)}</span>`
 const blank=t=>`<div class="empty">${t}</div>`
-const filters={demand:'',machine:'',demandKey:'',machineKey:'',state:'',range:'',query:''}
+const filters={demand:'',demandKey:'',state:'',range:'',query:''}
 let selectedProject=new URL(location.href).searchParams.has('run')?history.state?.listProject||'':new URL(location.href).searchParams.get('project')||'',projects=[],knowledge=[],knowledgeQuery='',lineOfBusiness=''
 const scoped=(url,project=selectedProject)=>url+(url.includes('?')?'&':'?')+'project='+encodeURIComponent(project)
 let all=[],materials=[],tab=0,loaded=false,failed=false,busy=false,lastUpdate=0,current=[],detailRequest=0
@@ -107,6 +107,7 @@ function listBack(){
 function go(i,clear=false){
  if(!atDetail())remember()
  clearView()
+ if(i===0)selectedProject=''
  if(clear)for(const k in filters)filters[k]=''
  tab=i
  history.pushState({tab,filters:{...filters}},'',listURL(i))
@@ -117,6 +118,7 @@ function chooseDemand(event,index){
  event.preventDefault()
  viewDemand(current[index])
 }
+function scopePicker(){return `${projects.length?`<select aria-label="切换项目" class="ctrl scope" onchange="location.assign('/?'+new URLSearchParams({project:this.value,view:tab?'knowledge':'overview'}))" ><option value="">全部项目</option>${projects.map(v=>`<option ${v===selectedProject?'selected':''}>${esc(v)}</option>`).join('')}</select>`:''}`}
 function demandList(){
  const groups=new Map(),counts=new Map()
  for(const row of all){
@@ -128,11 +130,11 @@ function demandList(){
   if(!groups.has(key))groups.set(key,{t,i})
  })
  return `<section class="box demand-list spacer"><div class="line panelhead"><div class="flex"><h2>需求列表</h2><span class="count">${groups.size}</span></div><small>${current.length} 次执行 · 按最近活动排序</small></div>
- <div class="demand-grid demand-labels"><span>需求 / 设备</span><span>项目</span><span>最近状态</span><span>阶段进度</span><span>本次耗时</span><span>最近活动</span></div>
+ <div class="demand-grid demand-labels"><span>需求</span><span>${scopePicker()}</span><span>最近状态</span><span>阶段进度</span><span>本次耗时</span><span>最近活动</span></div>
  ${[...groups.values()].map(({t,i})=>{
  const count=counts.get(demandKey(t))
  return `<a class="demand-grid demand-entry" href="${esc(detailURL(t))}" onclick="chooseDemand(event,${i})">
- <div class="demand-name"><span class="square" ${paint(pal[t.state])}>${I('terminal',19)}</span><span><b title="${esc(heading(t))}">${esc(heading(t))}</b><small>${esc(t.device)} · ${count} 次执行</small></span></div>
+ <div class="demand-name"><span class="square" ${paint(pal[t.state])}>${I('terminal',19)}</span><span><b title="${esc(heading(t))}">${esc(heading(t))}</b><small>${count} 次执行</small></span></div>
  <span class="demand-project">${esc(t.project)}</span>
  <div>${badge(t.state,statsFor(t,t.stage))}</div>
  <div class="demand-progress"><span>${full[t.stage]} ${t.missing?' · 缺少事件':''}</span><div>${full.map((name,j)=>`<i title="${name} · ${labels[stepStatus(t,j)]}" ${paint(pal[stepStatus(t,j)]??5)}></i>`).join('')}</div></div>
@@ -219,6 +221,7 @@ function knowledgeRows(){
  const match=knowledgeQuery.trim().toLowerCase()
  const groups=new Map()
  for(const [i,k] of knowledge.entries()){
+  if(selectedProject&&k.project!==selectedProject)continue
   if(lineOfBusiness&&lineOfBusiness!==k.product)continue
   const baseline=k.kind==='baseline'
   const t=baseline?null:all.find(r=>r.run===k.run&&r.device===k.device&&r.project===k.project)
@@ -239,7 +242,7 @@ function knowledgeRows(){
   return `<article class="kb-row"><div class="kb-head"><small>${esc(g.project)} · ${esc(g.product.toUpperCase())} 端</small><b>${esc(g.title)}</b></div>
    ${renderItem(first,g.baseline)}
    ${older.length?`<details><summary>${g.baseline?'历史版本':'更早复盘'} · ${older.length}</summary>${older.map(k=>renderItem(k,g.baseline)).join('')}</details>`:''}</article>`
- }).join('')||blank(knowledge.length?'没有匹配的项目知识':'本项目暂无已归档的知识条目。')
+ }).join('')||blank(knowledge.some(k=>!selectedProject||k.project===selectedProject)?'没有匹配的项目知识':'本项目暂无已归档的知识条目。')
 }
 function library(){
  return `<section class="box kb"><div class="kb-toolbar"><label class="ctrl search">${I('search')}<input aria-label="搜索项目知识" placeholder="搜索项目知识" value="${esc(knowledgeQuery)}" oninput="knowledgeQuery=this.value;$('entries').innerHTML=knowledgeRows()"></label>
@@ -262,9 +265,9 @@ function render(initialStage){
  topBar()
  if(atDetail()&&loaded){renderDemand(initialStage);return}
  document.title='BuildFlow · '+(tab?'项目知识库':'需求列表')
- const toolbar=`<div class="tools tabletools"><div class="fuzzy" id="demandBox"></div><div class="fuzzy" id="machineBox"></div>${option('state','全部状态',Object.entries(labels).slice(0,7))}${option('range','全部时间',[['today','今天'],['week','近 7 天']])}
- <label class="ctrl search">${I('search')}<input id="query" type="search" aria-label="搜索项目、设备、Trace 或 Session" placeholder="Trace、Session 或执行编号" value="${esc(filters.query)}" oninput="search(this)"></label><button class="link" onclick="go(tab,true)">重置</button></div>`
- $('app').innerHTML=`<div class="line titlebar"><div class="flex"><h1>${(tab?'项目知识库':'Codex 执行概览')}</h1>${projects.length?`<select aria-label="切换项目" class="ctrl scope" onchange="location.assign('/?'+new URLSearchParams({project:this.value,view:tab?'knowledge':'overview'}))" ><option value="">全部项目</option>${projects.map(v=>`<option ${v===selectedProject?'selected':''}>${esc(v)}</option>`).join('')}</select>`:''}</div><button class="ctrl" onclick="refresh()">${I('pulse')}${lastUpdate?'更新于 '+stamp(lastUpdate):'刷新'}</button></div>
+ const toolbar=`<div class="tools tabletools"><div class="fuzzy" id="demandBox"></div>${option('state','全部状态',Object.entries(labels).slice(0,7))}${option('range','全部时间',[['today','今天'],['week','近 7 天']])}
+ <label class="ctrl search">${I('search')}<input id="query" type="search" aria-label="搜索项目、Trace、Session 或执行编号" placeholder="项目、Trace、Session 或执行编号" value="${esc(filters.query)}" oninput="search(this)"></label><button class="link" onclick="go(tab,true)">重置</button></div>`
+ $('app').innerHTML=`<div class="line titlebar"><div class="flex"><h1>${(tab?'项目知识库':'Codex 执行概览')}</h1>${tab?scopePicker():''}</div><button class="ctrl" onclick="refresh()">${I('pulse')}${lastUpdate?'更新于 '+stamp(lastUpdate):'刷新'}</button></div>
  ${failed?'<p role="alert" class="hint" style="--color:#b67707;--tint:#fff3df">暂时无法读取执行状态。仅保留上次成功同步的数据。</p>':''}
  ${!loaded?blank(failed?'请稍后重试':'正在读取个人工作区…'):tab===2?library():toolbar+'<div id="filteredRuns"></div>'}
  <div class="foot">BuildFlow · 仅记录明确启用的技能任务 · 每 5 秒刷新</div>`
@@ -276,17 +279,15 @@ let applyFilters=()=>{}
 function bindFilters(){
  const visible=selectedProject?all.filter(t=>t.project===selectedProject):all
  const demands=groupOptions(visible.map(t=>[demandKey(t),heading(t),t.sessionId,t.run,t.traceId]))
- const devices=groupOptions(visible.map(t=>[t.device,t.device]))
  applyFilters=()=>{
   const midnight=new Date();midnight.setHours(0,0,0,0)
   const lower=filters.range==='today'?+midnight:filters.range==='week'?+midnight-6*86400000:0
-  const demandHits=matchKeys(demands,'demand',filters),deviceHits=matchKeys(devices,'machine',filters)
-  current=visible.filter(t=>t.occurred>=lower&&(!filters.state||t.state===filters.state)&&demandHits.has(demandKey(t))&&deviceHits.has(t.device)&&
-   [t.project,t.run,t.traceId,t.device,t.previousRun,t.sessionId,t.sessionTitle].join(' ').toLowerCase().includes(filters.query.toLowerCase().trim()))
+  const demandHits=matchKeys(demands,'demand',filters)
+  current=visible.filter(t=>t.occurred>=lower&&(!filters.state||t.state===filters.state)&&demandHits.has(demandKey(t))&&
+   [t.project,t.run,t.traceId,t.previousRun,t.sessionId,t.sessionTitle].join(' ').toLowerCase().includes(filters.query.toLowerCase().trim()))
   $('filteredRuns').innerHTML=demandList()+qualityPanel()
  }
  filterBox('demand','需求',demands,filters,applyFilters)
- filterBox('machine','设备',devices,filters,applyFilters)
  applyFilters()
 }
 function search(input){filters.query=input.value;applyFilters()}
@@ -302,7 +303,7 @@ async function refresh(){
  const scope=names
  const results=await Promise.all(scope.map(async project=>{
   const [runs,docs,entries]=await Promise.all([pages('/v1/runs','runs',project),
-   get(scoped('/v1/materials',project)),selectedProject&&project!==selectedProject?[]:pages('/v1/knowledge','entries',project)])
+   get(scoped('/v1/materials',project)),pages('/v1/knowledge','entries',project)])
   return {runs,docs,entries:entries.map(entry=>({...entry,project}))}
  }))
  const newest=(a,b)=>b.occurred-a.occurred
