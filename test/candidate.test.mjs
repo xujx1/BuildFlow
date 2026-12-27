@@ -79,7 +79,7 @@ test('both languages ship their own screenshots and runnable browser checks',()=
  assert.ok(assets.size>=6)
  const pkg=JSON.parse(read('package.json'))
  assert.match(pkg.scripts['test:browser'],/board-browser/)
- assert.equal(pkg.version,'2.0.0-rc.2')
+ assert.equal(pkg.version,'2.0.0-rc.3')
  assert.equal(JSON.parse(read('plugins/buildflow/.codex-plugin/plugin.json')).version,pkg.version)
 })
 test('equivalent English evidence is graded and duplicate evidence is rejected',()=>{

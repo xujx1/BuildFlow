@@ -17,4 +17,4 @@ jobs:
       - run: npm run build && node test/d1.mjs
       - run: npm run test:browser
       - run: npm run release:local
-      - run: cd candidates/2.0.0-rc.2 && shasum -a 256 -c SHA256SUMS
+      - run: cd candidates/2.0.0-rc.3 && shasum -a 256 -c SHA256SUMS

@@ -1,0 +1,8 @@
+#!/bin/sh
+set -eu
+scripts=$(CDPATH= cd -P "$(/usr/bin/dirname "$0")" && pwd)
+bin="$scripts/../portable/bin"
+test -x "$bin/node" && test -x "$bin/python3" || exit 70
+export PATH="$bin:/usr/bin:/bin:/usr/sbin:/sbin"
+unset NODE_OPTIONS NODE_PATH
+exec "$bin/python3" -IB "$scripts/bf.py" "$@"

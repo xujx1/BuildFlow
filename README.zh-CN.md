@@ -2,7 +2,13 @@
 
 [English](README.md) · **简体中文**
 
-**[下载 macOS 完整包](https://github.com/xujx1/BuildFlow/releases/download/v2.0.0-rc.2/BuildFlow-2.0.0-rc.2.zip)** · [2.0.0-rc.2 预发布说明](https://github.com/xujx1/BuildFlow/releases/tag/v2.0.0-rc.2) · [SHA-256 校验值](https://github.com/xujx1/BuildFlow/releases/download/v2.0.0-rc.2/SHA256SUMS)
+**[下载桌面版 · Apple 芯片（M 系列）](https://github.com/xujx1/BuildFlow/releases/download/v2.0.0-rc.3/BuildFlow-2.0.0-rc.3-macOS-arm64.zip)**　|　**[下载桌面版 · Intel](https://github.com/xujx1/BuildFlow/releases/download/v2.0.0-rc.3/BuildFlow-2.0.0-rc.3-macOS-x86_64.zip)**
+
+macOS 14 及以上 · [2.0.0-rc.3 预发布说明](https://github.com/xujx1/BuildFlow/releases/tag/v2.0.0-rc.3) · [SHA-256 校验值](https://github.com/xujx1/BuildFlow/releases/download/v2.0.0-rc.3/SHA256SUMS)
+
+打开苹果菜单里的「关于本机」。看到「芯片」和 Apple M 系列，选 Apple 芯片版。看到「处理器」和 Intel，选 Intel 版。
+
+> 此预发布版仅有临时签名，未经 Developer ID 签名或 Apple 公证。macOS 可能会阻止首次打开。
 
 在 Mac 上跟踪一条需求从提出到验证通过的全过程。BuildFlow 只记录你用 `$buildflow` 明确发起的任务。
 
@@ -14,36 +20,21 @@
 
 ## 快速开始
 
-1. 下载[完整包](https://github.com/xujx1/BuildFlow/releases/download/v2.0.0-rc.2/BuildFlow-2.0.0-rc.2.zip)，双击 ZIP 解压。将 `BuildFlow` 文件夹放到准备长期保留的位置。升级时请使用新目录。
-2. 双击 `BuildFlow/index.html` 即可离线阅读图文指南。完整包已包含演示和 Codex 插件，无需安装 Git、运行 npm 或自行构建。
-3. 要操作看板，请先准备 **Node.js 24** 和 **Python 3.9 或更高版本**。在终端输入 `cd` 和一个空格，将解压后的 `BuildFlow` 文件夹拖入终端，按回车，然后运行以下命令。
+1. 下载对应的 ZIP，双击解压，将 **BuildFlow.app** 拖到「应用程序」。
+2. 双击 **BuildFlow**。窗口中会打开包含三条示例需求的看板。界面默认英文，点击「简体中文」即可切换。
+3. 试试[查看一条需求为何被退回](#查看示例需求的退回记录)。关闭窗口会停止本地服务并清空演示数据。
 
-```sh
-python3 scripts/bf.py doctor
-python3 scripts/bf.py demo
-```
-
-第一条命令应显示 `SQLite ready`。打开第二条命令打印的本机地址，切换到「简体中文」。演示提供三条合成需求，无需登录 Codex 或配置 API 密钥。你可以[查看一条需求为何被退回](#查看示例需求的退回记录)。按 Ctrl+C 停止演示并清空示例数据。
+桌面版内置 Node.js 和 Python。试用看板无需打开终端、构建源码、登录 Codex 或配置 API 密钥。
 
 ## 用自己的项目开发
 
-**完整包已包含插件。** 如果演示仍在运行，按 Ctrl+C 停止它，留在刚才的 `BuildFlow` 目录。只想安装插件也可以下载[独立插件包](https://github.com/xujx1/BuildFlow/releases/download/v2.0.0-rc.2/BuildFlow-2.0.0-rc.2-plugin.zip)，解压后在其 `BuildFlow` 目录打开终端。两种方式任选其一，安装后保留该目录。
+1. 确认本机已有支持本地插件的 Codex。点击窗口顶部的 **安装 Codex 插件**，等待显示「已安装」。
+2. 点击 **打开项目**，选择可信的本地项目文件夹，确认项目代号。后续沿用相同目录和代号即可查看历史记录。
+3. 在同一项目中新建 Codex 会话，把下方示例里的 `Reading` 换成你的项目代号。
 
-请使用支持本地插件的 Codex CLI，准备好 Node.js 24 和 Python 3.9 或更高版本。生成原型预览还需要 Chrome。
+> $buildflow 给我的阅读应用增加进度同步。项目代号 Reading。先给我看需求和可点击的原型，确认后再开发。
 
-```sh
-codex plugin marketplace add .
-codex plugin add buildflow@buildflow-labs
-codex plugin list
-```
-
-确认列表中的 `buildflow@buildflow-labs` 显示 `installed, enabled`，再到自己的可信项目中新建 Codex 本地会话，试试这句话。
-
-> $buildflow 给我的阅读应用增加阅读进度同步，先给我看需求文档和可点击的原型，确认后再开发。
-
-编码交接前要真实构建、执行相关集成测试，修复后要复测原始失败用例。本地插件记录本机交付决定。私有部署需另外配置并授权。
-
-Codex 需要支持会话标识和独立评审，账号和网络要求仍然适用。页面默认英文，可切换中文。工作流模板包含中文说明，个人内容保留原文。
+如已配置其他来源的同名插件市场，安装器会保留原配置。切换版本前请[备份数据并移除旧插件和市场](docs/distribution.md)。生成原型截图需要 Chrome，项目本身的构建工具仍需单独准备。请在任务结束后再切换项目或关闭窗口。
 
 ## 查看示例需求的退回记录
 
@@ -95,9 +86,11 @@ node test/d1.mjs
 npm run test:browser
 npm run release:local
 npm run test:release
-cd candidates/2.0.0-rc.2
+cd candidates/2.0.0-rc.3
 shasum -a 256 -c SHA256SUMS
 ```
+
+如需构建桌面版，请参阅 [macOS 打包与验收](https://github.com/xujx1/BuildFlow/blob/v2.0.0-rc.3/macos/README.md)。
 
 </details>
 

@@ -67,6 +67,13 @@ drizzle/meta/0000_snapshot.json
 drizzle/meta/0001_snapshot.json
 drizzle/meta/0002_snapshot.json
 drizzle/meta/_journal.json
+macos/README.md
+macos/SHA256SUMS
+macos/bf
+macos/build.py
+macos/check.py
+macos/install.py
+macos/main.swift
 package-lock.json
 package.json
 plugins/buildflow/.codex-plugin/plugin.json

@@ -1,6 +1,10 @@
 # Local setup and recovery
 
-Run the packaged demo in an empty directory on a trusted, single-user Mac. Node.js 24 and Python 3.9+ are required. Keep the service on loopback. Other processes on your machine can read it. The demo uses temporary sample data. For your own work install the plugin from the full or plugin archive using the README. The source directory is a build input.
+For the **Mac desktop app**, see the [quick start](../README.md#quick-start). It includes Node.js and Python. Use the toolbar to open a project or install the Codex plugin. Closing the window stops the local server. Keep the service on loopback on a trusted, single-user Mac. Other processes on the same machine can read it.
+
+桌面版请看[快速开始](../README.zh-CN.md#快速开始)。应用自带运行环境。下方命令仅供源码和命令行用户使用。升级旧插件前请先备份项目数据，停用并移除旧插件和同名插件市场，再通过新应用安装。
+
+The commands below are for the **command-line package or source checkout**. They require Node.js 24 and Python 3.9+. To switch from an earlier plugin, back up local data, stop the server and remove the previous plugin and marketplace before installing from the desktop app.
 
 ## Local dashboard and MCP
 

@@ -1,6 +1,6 @@
 {
   "name": "buildflow",
-  "version": "2.0.0-rc.2",
+  "version": "2.0.0-rc.3",
   "description": "Track an explicitly requested Codex task through review and delivery on this Mac.",
   "skills": "./skills/",
   "requires_local_executor": true

@@ -2,7 +2,13 @@
 
 **English** · [简体中文](README.zh-CN.md)
 
-**[Download the full package for macOS](https://github.com/xujx1/BuildFlow/releases/download/v2.0.0-rc.2/BuildFlow-2.0.0-rc.2.zip)** · [2.0.0-rc.2 pre-release notes](https://github.com/xujx1/BuildFlow/releases/tag/v2.0.0-rc.2) · [SHA-256 checksums](https://github.com/xujx1/BuildFlow/releases/download/v2.0.0-rc.2/SHA256SUMS)
+**[Download for Apple silicon (M series)](https://github.com/xujx1/BuildFlow/releases/download/v2.0.0-rc.3/BuildFlow-2.0.0-rc.3-macOS-arm64.zip)**　|　**[Download for Intel Mac](https://github.com/xujx1/BuildFlow/releases/download/v2.0.0-rc.3/BuildFlow-2.0.0-rc.3-macOS-x86_64.zip)**
+
+macOS 14 or later · [2.0.0-rc.3 pre-release notes](https://github.com/xujx1/BuildFlow/releases/tag/v2.0.0-rc.3) · [SHA-256 checksums](https://github.com/xujx1/BuildFlow/releases/download/v2.0.0-rc.3/SHA256SUMS)
+
+Open **Apple menu → About This Mac**. Choose Apple silicon if **Chip** shows an Apple M-series chip, or Intel if **Processor** shows Intel.
+
+> This pre-release has an ad hoc signature only. It has no Developer ID signature or Apple notarization. macOS may block the first launch.
 
 Follow a request from the first prompt to a tested change. BuildFlow runs on your Mac and tracks only tasks you start with `$buildflow`.
 
@@ -14,36 +20,21 @@ Follow a request from the first prompt to a tested change. BuildFlow runs on you
 
 ## Quick start
 
-1. Download the [full package](https://github.com/xujx1/BuildFlow/releases/download/v2.0.0-rc.2/BuildFlow-2.0.0-rc.2.zip) and double-click the ZIP to extract it. Move the `BuildFlow` folder to a location you can keep. Use a fresh directory for each upgrade.
-2. Open `BuildFlow/index.html` for the offline illustrated guide. The ZIP includes the demo and Codex plugin. You can skip Git, npm and the build step.
-3. To try the dashboard, install **Node.js 24** and **Python 3.9 or later**. In Terminal, type `cd` followed by a space, drag the extracted `BuildFlow` folder into the window and press Return. Then run these commands.
+1. Download the ZIP for your Mac, double-click to extract it and drag **BuildFlow.app** to **Applications**.
+2. Double-click **BuildFlow**. The dashboard opens in a desktop window with three sample requests. Select **简体中文** to switch to Chinese.
+3. [Explore a reopened request](#explore-the-demo). Closing the window stops the local service and clears the demo data.
 
-```sh
-python3 scripts/bf.py doctor
-python3 scripts/bf.py demo
-```
-
-The first command should print `SQLite ready`. Open the local URL printed by the second command. The offline demo includes three sample requests and needs no Codex login or API key. [Explore a reopened request](#explore-the-demo), then press Ctrl+C to stop the demo and clear its data.
+The desktop app includes Node.js and Python. Try the dashboard without a terminal, a source build, a Codex login or an API key.
 
 ## Bring a request to Codex
 
-**The full package includes the plugin.** If the demo is still running, stop it with Ctrl+C. Stay in the same `BuildFlow` directory. If you only want the plugin, download the [plugin ZIP](https://github.com/xujx1/BuildFlow/releases/download/v2.0.0-rc.2/BuildFlow-2.0.0-rc.2-plugin.zip), extract it and open Terminal in its `BuildFlow` directory. Choose one package and keep the folder in place after installation.
+1. Make sure your Mac has a version of Codex that supports local plugins. Select **Install Codex plugin** in the toolbar and wait for **Installed**.
+2. Select **Open project**, choose a trusted folder and confirm its project ID. Reuse that folder and ID to reopen your history.
+3. Start a new Codex thread in the same project. Replace `Reading` in this prompt with your project ID.
 
-Use a Codex CLI that supports local plugins, Node.js 24 and Python 3.9 or later. Prototype capture also requires Chrome.
+> $buildflow Add reading progress sync to my reading app. Use project ID Reading. Show me the requirements and a clickable prototype before implementation.
 
-```sh
-codex plugin marketplace add .
-codex plugin add buildflow@buildflow-labs
-codex plugin list
-```
-
-Check that `codex plugin list` shows `buildflow@buildflow-labs` as `installed, enabled`. Start a fresh local Codex thread in a trusted project and try this prompt.
-
-> $buildflow Add reading progress sync to my reading app. Show me the requirements and a clickable prototype before implementation.
-
-Coding includes a real build, related integration checks and retesting after fixes. The local plugin records a local delivery decision. Private deployment requires separate configuration and authorization.
-
-Codex must support thread identity and independent agents. Its account and network requirements still apply. The UI defaults to English. Select 简体中文 to switch. The workflow templates include Chinese instructions. Your own content stays in its original language.
+The installer preserves any existing marketplace with the same name and a different source. To switch versions, [back up your data and remove the previous plugin and marketplace](docs/distribution.md). Prototype capture requires Chrome. Your project still needs its own build tools. Finish active work before switching projects or closing the window.
 
 ## Explore the demo
 
@@ -95,9 +86,11 @@ node test/d1.mjs
 npm run test:browser
 npm run release:local
 npm run test:release
-cd candidates/2.0.0-rc.2
+cd candidates/2.0.0-rc.3
 shasum -a 256 -c SHA256SUMS
 ```
+
+See [macOS packaging and verification](https://github.com/xujx1/BuildFlow/blob/v2.0.0-rc.3/macos/README.md) to build the desktop app.
 
 </details>
 
