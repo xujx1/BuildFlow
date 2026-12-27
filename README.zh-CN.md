@@ -1,18 +1,27 @@
 # BuildFlow — 在 Codex 里从一句需求走到测试通过
 
-[English](README.md) · **简体中文** · [安装与恢复](docs/distribution.md) · [隐私](SECURITY.md) · [第三方声明](THIRD_PARTY.md)
+[English](README.md) · **简体中文**
 
-BuildFlow 是一套优先在本机运行的 Codex 研发流程。输入 `$buildflow` 发起需求，确认文档和交互原型，再在浏览器里跟踪实现、验证与发布决定。只记录你明确启用的任务。
+在 Mac 上跟踪一条需求从提出到验证通过的全过程。BuildFlow 只记录你用 `$buildflow` 明确发起的任务。
+
+1. **确认需求。** 先看需求文档、试用可点击的原型，再决定是否开始开发。
+2. **验证交付。** 沿九个阶段查看构建、测试和独立评审结果。点开退回箭头，查看失败原因和复测记录。
+3. **复盘返工。** 让 Codex 通过只读 MCP 对比近期需求。你来决定改哪条 Skill、补哪个回归用例。
+
+[快速开始](#快速开始) · [工作流程](#工作流程) · [本地插件](#用自己的项目开发) · [参与贡献](CONTRIBUTING.md) · [安全政策](SECURITY.md) · [MIT](LICENSE) · [2.0.0-rc.2](CHANGELOG.md)
 
 **已经交付的功能，为什么写了两轮代码？** 示例里的「阅读进度同步」第一次集成评审没有通过。沿着橙色虚线，可以看到它从 S6 集成验证退回 S5 编码实现。点进任一节点即可对比两轮记录。
 
 ![阅读进度同步的九个节点，橙色虚线从 S6 返回 S5](docs/images/detail-zh-CN.png)
 
-## 在 Mac 上试用
+## 快速开始
 
-准备 Node.js 24、Python 3.9+。将完整包或插件包解压到空目录，进入 BuildFlow 文件夹执行下面的命令。**从源码运行时**，请先在源码根目录执行 `npm ci`。
+在 macOS 上准备 Git、Node.js 24 和 Python 3.9 或更高版本。演示使用三条合成需求，无需登录 Codex 或配置 API 密钥。
 
 ```sh
+git clone https://github.com/xujx1/BuildFlow.git
+cd BuildFlow
+npm ci
 python3 scripts/bf.py doctor
 python3 scripts/bf.py demo
 ```
@@ -25,11 +34,29 @@ python3 scripts/bf.py demo
 
 ![看板里有三条需求，其中一条退回编码实现](docs/images/dashboard-zh-CN.png)
 
+## 工作流程
+
+```mermaid
+flowchart TD
+    A["S0 · 项目初始化"] --> B["S1 · 需求澄清"]
+    B --> C["S2 · 产品原型"]
+    C --> D["S3 · 技术方案"]
+    D --> E["S4 · 测试设计"]
+    E --> F["S5 · 编码与构建"]
+    F --> G["S6 · 集成验证"]
+    G -->|修复与复测| F
+    G -->|通过| H["S7 · 发布决定"]
+    H --> I["S8 · 知识归档"]
+```
+
 ## 用自己的项目开发
 
-在解压后的完整包或插件包根目录安装本地插件，保留这个目录。从源码安装时请先按下文生成候选包。
+按 Ctrl+C 停止演示。在源码根目录运行以下命令，需先安装支持本地插件的 Codex CLI 和 Chrome。请解压到新目录并保留该目录。
 
 ```sh
+npm run release:local
+unzip candidates/2.0.0-rc.2/BuildFlow-2.0.0-rc.2-plugin.zip -d candidates/local-plugin
+cd candidates/local-plugin/BuildFlow
 codex plugin marketplace add .
 codex plugin add buildflow@buildflow-labs
 codex plugin list
@@ -53,9 +80,9 @@ codex plugin list
 
 BuildFlow 提供记录，Codex 负责分析，是否修改 Skill 由你决定。本机模式保留项目手册，发布知识到外部服务需要单独配置。
 
-## 构建私有候选版
+## 从源码构建与验证
 
-在可信的 macOS 工作区准备 npm 网络或缓存、Chrome 和支持本地插件的 Codex CLI。
+回到源码根目录。在可信的 macOS 工作区准备 npm 网络或缓存、Chrome 和支持本地插件的 Codex CLI。
 
 ```sh
 npm ci
@@ -69,6 +96,8 @@ cd candidates/2.0.0-rc.2
 shasum -a 256 -c SHA256SUMS
 ```
 
-完整包包含离线图文指南。完整包、插件包和源码包分别解压到不同空目录。通过可信渠道比对校验值。此版本仅用于私有验收，未发布到公共目录。
+完整包包含离线图文指南。完整包、插件包和源码包分别解压到不同空目录。通过可信渠道比对校验值。源码按 MIT 开源，打包后的演示可离线使用。托管和外部集成按需配置。
+
+[安装与卸载](docs/distribution.md) · [第三方声明](THIRD_PARTY.md)
 
 [MIT](LICENSE) © 2026 BuildFlow contributors。

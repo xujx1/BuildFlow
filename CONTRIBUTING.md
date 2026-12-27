@@ -1,7 +1,16 @@
-# 参与开发
+# Contributing to BuildFlow
 
-本候选版在私有范围验证。只提交你有权按 MIT 分发的原创改动，列出依赖来源与许可证。用合成数据写失败用例，最小化修复并执行 README 中的回归。附上结果与限制，界面变更只附合成预览。新增发行文件需审阅路径和内容并显式更新白名单。请勿提交运行目录、私有链接、历史导出或真实任务。安全问题见 SECURITY.md。
+[English](#first-change) · [简体中文](#首次贡献)
 
-## Contributing to the candidate
+## First change
 
-Use synthetic data and changes you can distribute under MIT. Include a failing case, the fix, the rerun and known limits. Run the source checks in README.md. Add new distribution inputs explicitly to distribution/source-files.txt. Keep local profiles, private links and task history out of changes. Report sensitive issues through the private channel described in SECURITY.md.
+1. Try the [local demo](README.md#quick-start). Open an issue with a small synthetic example, expected behavior, observed behavior and your OS, Node.js and Python versions. For sensitive reports use [SECURITY.md](SECURITY.md).
+2. Fork the repository, create a branch and add a failing test for the behavior. Keep the change focused. Include only material you can distribute under MIT. Document third-party sources and their licenses.
+3. Run the original test again, then `npm test` and `npm run build`. For UI changes run `npm run test:browser` and check both languages on a narrow screen. For packaging changes follow [the source checks](README.md#build-and-verify-from-source) and review every addition to `distribution/source-files.txt`.
+4. Open a pull request. Include the reason, steps to reproduce, test results and untested cases. Use synthetic screenshots. Leave out credentials, local profiles, private URLs, customer records and task history.
+
+## 首次贡献
+
+先运行[本机示例](README.zh-CN.md#快速开始)，用合成数据说明复现步骤、预期、实际结果和环境版本。敏感问题请按[安全政策](SECURITY.md)私下反馈。
+
+从自己的 fork 创建分支，先写失败用例，再提交聚焦问题的改动。仅提交有权按 MIT 分发的内容，说明第三方来源与许可。修复后复跑原用例、`npm test` 与 `npm run build`。页面改动需运行 `npm run test:browser`，验证中英文及窄屏。分发改动需按[源码验证说明](README.zh-CN.md#从源码构建与验证)复建并逐项复核白名单。提交 PR 时列出原因、复现步骤、测试结果与未覆盖项。请勿附上真实需求、私有地址、密钥、会话记录或个人配置。

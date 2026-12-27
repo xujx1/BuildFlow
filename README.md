@@ -1,18 +1,27 @@
 # BuildFlow — Turn Codex prompts into tested features.
 
-**English** · [简体中文](README.zh-CN.md) · [Local setup](docs/distribution.md) · [Privacy](SECURITY.md) · [Third-party notices](THIRD_PARTY.md)
+**English** · [简体中文](README.zh-CN.md)
 
-BuildFlow is a local-first delivery workflow for Codex. Start a request with `$buildflow`, approve the requirements and prototype, then follow implementation, tests and release decisions in your browser. Only explicitly requested tasks are tracked.
+Follow a request from the first prompt to a tested change. BuildFlow runs on your Mac and tracks only tasks you start with `$buildflow`.
+
+1. **Agree on the request.** Review the requirements and try a clickable prototype before implementation.
+2. **Check the change.** Follow the build, tests and independent reviews across nine stages. Open a return arrow to see what failed and what passed on the next attempt.
+3. **Learn from repeated work.** Ask Codex to compare recent requests through the read-only MCP tool. Decide which Skill to improve and which regression test to add.
+
+[Quick start](#quick-start) · [Workflow](#workflow) · [Local plugin](#bring-a-request-to-codex) · [Contributing](CONTRIBUTING.md) · [Security](SECURITY.md) · [MIT](LICENSE) · [2.0.0-rc.2](CHANGELOG.md)
 
 **Why did a completed feature need two rounds of coding?** The integration review failed on the first attempt. The orange line shows the return from verification (S6) to coding (S5). Open either stage to compare the attempts.
 
 ![Reading progress sync went back from verification to coding](docs/images/detail-en.png)
 
-## Try it on your Mac
+## Quick start
 
-With Node.js 24 and Python 3.9+ installed, extract the full or plugin archive into an empty directory and run these commands from the extracted BuildFlow folder. **From source**, run `npm ci` in the source root first.
+On macOS, install Git, Node.js 24 and Python 3.9 or later. The demo uses three synthetic requests. It needs no Codex login or API key.
 
 ```sh
+git clone https://github.com/xujx1/BuildFlow.git
+cd BuildFlow
+npm ci
 python3 scripts/bf.py doctor
 python3 scripts/bf.py demo
 ```
@@ -25,11 +34,29 @@ Open the printed loopback URL. The three sample requests live in memory until yo
 
 ![Dashboard with three requests and one reopened stage](docs/images/dashboard-en.png)
 
+## Workflow
+
+```mermaid
+flowchart TD
+    A["S0 · Setup"] --> B["S1 · Requirements"]
+    B --> C["S2 · Prototype"]
+    C --> D["S3 · Technical design"]
+    D --> E["S4 · Test plan"]
+    E --> F["S5 · Coding and build"]
+    F --> G["S6 · Verification"]
+    G -->|Repair and retest| F
+    G -->|Pass| H["S7 · Release decision"]
+    H --> I["S8 · Knowledge capture"]
+```
+
 ## Bring a request to Codex
 
-From the extracted full or plugin folder, install the local plugin. Keep that folder in place. For source builds, generate the archives first using the steps below.
+After the demo, stop the server with Ctrl+C. Run these commands from the source root with a compatible Codex CLI and Chrome installed. Extract the plugin into a fresh directory and keep it in place.
 
 ```sh
+npm run release:local
+unzip candidates/2.0.0-rc.2/BuildFlow-2.0.0-rc.2-plugin.zip -d candidates/local-plugin
+cd candidates/local-plugin/BuildFlow
 codex plugin marketplace add .
 codex plugin add buildflow@buildflow-labs
 codex plugin list
@@ -53,9 +80,9 @@ Connect the [read-only dashboard MCP tool](docs/distribution.md) to your own cli
 
 BuildFlow supplies the records. Codex analyzes them. You choose whether to change a Skill. Local mode saves a project handbook. Publishing knowledge to external services needs separate configuration.
 
-## Build the private release candidate
+## Build and verify from source
 
-Use a trusted macOS checkout with npm access or a populated cache, Chrome and a Codex CLI that supports local plugins.
+Start in the source root. Use a trusted macOS checkout with npm access or a populated cache, Chrome and a Codex CLI that supports local plugins.
 
 ```sh
 npm ci
@@ -69,6 +96,8 @@ cd candidates/2.0.0-rc.2
 shasum -a 256 -c SHA256SUMS
 ```
 
-The full archive includes an offline illustrated guide. Extract the full, plugin and source ZIPs separately. Compare checksums from a trusted channel. This candidate is for private testing. No public registry or hosted service is required for the packaged demo.
+The full archive includes an offline illustrated guide. Extract the full, plugin and source ZIPs separately. Compare checksums from a trusted channel. The source is open under MIT. The packaged demo works offline. Hosting and external integrations are optional.
+
+[Setup and removal](docs/distribution.md) · [Third-party notices](THIRD_PARTY.md)
 
 [MIT](LICENSE) © 2026 BuildFlow contributors.

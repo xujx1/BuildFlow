@@ -1,6 +1,6 @@
 # 2.0.0-rc.2
 
-Private candidate. English and Simplified Chinese dashboard, request list, nine-stage graph and offline guide. The sample server opens the dashboard and prepares read-only MCP results before the first page visit. Equivalent English report headings are accepted. A rejected delivery requires repair, verification and acceptance before archival.
+Open-source release candidate. English and Simplified Chinese dashboard, request list, nine-stage graph and offline guide. The sample server opens the dashboard and prepares read-only MCP results before the first page visit. Equivalent English report headings are accepted. A rejected delivery requires repair, verification and acceptance before archival.
 
 ## 2.0.0-rc.1
 
