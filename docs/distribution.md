@@ -1,3 +1,34 @@
+# Local setup and recovery
+
+Run the packaged demo in an empty directory on a trusted, single-user Mac. Node.js 24 and Python 3.9+ are required. Keep the service on loopback. Other processes on your machine can read it. The demo uses temporary sample data. For your own work install the plugin from the full or plugin archive using the README. The source directory is a build input.
+
+## Local dashboard and MCP
+
+Start the project service from the extracted directory. Choose an existing local project you control and keep its identifier stable.
+
+```sh
+python3 scripts/bf.py serve --root "$HOME/Reading" --project Reading
+```
+
+Open the printed address. If you start on the overview, select Dashboard or open /dev on the same origin. In an MCP client that supports HTTP, use the printed origin followed by `/mcp`. Replace the path `/dev` if present. Verify discovery with `tools/list` and request `buildflow_dashboard` with `{"recent":7}`. The demo returns three samples. The tool groups runs by project and session. It provides up to 30 recent return records per request. Follow nextPage when present. Removing the client entry and stopping the process disconnects it. The button in the browser prepares a prompt. It does not send your records or change a Skill.
+
+Local-only archives update .local/handbook-c.md or .local/handbook-b.md in the project. The Knowledge tab shows separately indexed entries. A blank tab does not imply a lost handbook. Task names may appear as anonymous identifiers. No external indexing is enabled by the launcher.
+
+## Remove or restore
+
+Stop the service and back up the project's .local directory and your own .buildflow-local profile. Do not share them. Disable the plugin in Codex settings or remove it with the commands below. Local history is preserved. To restore, install the previous trusted archive and use the same project path and identifier.
+
+```sh
+codex plugin remove buildflow@buildflow-labs
+codex plugin marketplace remove buildflow-labs
+```
+
+## 本机看板与 MCP
+
+运行上方 serve 命令时，将示例目录和代号改为自己的项目。打开打印的本机地址并选择需求看板。支持 HTTP 的 MCP 客户端使用相同协议、主机和端口，将路径设为 `/mcp`。用 `tools/list` 检查工具列表，再调用 `buildflow_dashboard`，参数为 `{"recent":7}`。演示模式预期三条需求。单条最多返回最近三十次重开，存在 nextPage 时继续翻页。移除客户端配置并停服即可断开。复盘按钮只准备指令，分析由已连接的 Codex 完成。
+
+本机归档手册位于当前项目的 .local/handbook-c.md 或 .local/handbook-b.md。知识库页面展示单独登记的条目，本机模式可能为空。真实需求可能只显示匿名编号。
+
 # 私有发行与运维
 
 ## 本机项目
@@ -31,7 +62,7 @@ python3 scripts/bf.py run --root "$HOME/Reading" --project Reading flush-site "$
 
 本机启动器只走本地规则与回环地址。需要远程服务时在独立源码工作区按 docs/resources.md 准备自己的 B 或 C 资源。用受保护的标准输入导入，禁用连接时停止发送。飞书可先用 `python3 scripts/install-feishu.py --check` 隔离自检。授权前审查阶段文档、附件及分享范围。OpenSpec 单独安装并显式启用。不要复用任何维护者配置。
 
-私有托管仅供独立运维。使用自己的 Worker 和空 D1，先备份，在测试库按名称顺序应用 drizzle 下的 SQL 并运行 D1 回归。用 npm run build 生成 dist/server/index.js，绑定 DB，在可信登录网关后配置 BF_OWNER 和独立写入凭据。入口必须剥离客户端伪造的身份头，并仅在验证后注入身份。禁止将本机适配器直接部署。核验未登录、其他账号、所有者和已授权写入，再考虑私有切换。失败时切回原 Worker 和对应数据库快照。本轮没有部署。
+私有托管仅供独立运维。使用自己的 Worker 和空 D1，先备份，在测试库按名称顺序应用 drizzle 下的 SQL 并运行 D1 回归。用 npm run build 生成 dist/server/index.js，绑定 DB，在可信登录网关后配置 BF_OWNER 和独立写入凭据。入口必须剥离客户端伪造的身份头，并仅在验证后注入身份。禁止将本机适配器直接部署。核验未登录、其他账号、所有者和已授权写入，再考虑私有切换。失败时切回原 Worker 和对应数据库快照。本候选版不含托管服务。
 
 ## 发行检查
 

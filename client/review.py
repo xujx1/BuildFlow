@@ -31,11 +31,15 @@ def packet(root,data,step,resource,files,nonce):
             sources.append(str(f.relative_to(root)))
             hashes.append(digest)
     evidence={k:step[k] for k in ['environment','test','red','green','regression','implementation',
-              'revision','authorized','verified','audience','version','knowledge','deployment','build','scripts','review','test_command','green_command','red_command'] if k in step}
+              'revision','authorized','verified','audience','version','knowledge','deployment','build','scripts','review','test_command','green_command','red_command',
+              'preflight','reused_from','original_case'] if k in step}
     if stage==0:evidence['has_goal']=bool(data.get('goal','').strip())
     if stage in (6,7,8):
-        implementation=next((s.get('implementation') for s in reversed(data['steps']) if s['stage']==5),None)
-        if implementation:evidence['tested_implementation']=implementation
+        code = next((s for s in reversed(data['steps']) if s['stage'] == 5), {})
+        if stage == 6 and 'preflight' in code:
+            evidence['handoff'] = code['preflight']
+        if code.get('implementation'):
+            evidence['tested_implementation'] = code['implementation']
     if stage==8:
         evidence['history']=[{k:s[k] for k in ('stage','attempt','state','sync') if k in s}
                              for s in data['steps'][:-1]]

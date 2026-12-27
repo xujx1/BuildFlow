@@ -41,8 +41,11 @@ REPORT = '''## 验证范围
 ## 验证结果
 已验证零值和负数在本机自增的行为。
 '''
+BUILD = [sys.executable, '-B', '-c', "import py_compile; py_compile.compile('add.py', 'add.pyc', doraise=True)"]
+SCOPE = '计数器接口对负数的增量计算'
 TEST = [sys.executable, '-B', 'test_add.py']
-INTEGRATION = [sys.executable, '-B', '-c', 'from add import inc; assert inc(-2) == -1']
+INTEGRATION = [sys.executable, '-B', '-c',
+               'import runpy,sys; assert runpy.run_path(sys.argv[1])["inc"](-2) == -1', 'add.pyc']
 PAGE = '<!doctype html><html><title>计数器</title><body><h1>点击按钮加一</h1><button onclick="this.innerText=Number(this.innerText)+1">1</button></body></html>'
 PATCH = 'def inc(x):\n    return x + 1\n'
 
@@ -126,6 +129,8 @@ class Acceptance(unittest.TestCase):
         self.cli('check', r, 'red', '--target', 'add.py', '--', *TEST)
         self.write('add.py', PATCH)
         self.cli('check', r, 'green', '--', *TEST)
+        self.cli('check', r, 'build', '--artifact', 'add.pyc', '--', *BUILD)
+        check = self.cli('check', r, 'integration', '--scope', SCOPE, '--', *INTEGRATION)
         self.cli('submit', r, '--file', self.write('code.md', VERIFIED), '--changed', 'add.py', '--review', REVIEW)
         self.cli('check', r, 'test', '--', *INTEGRATION)
         v = self.cli('submit', r, '--file', self.write('report.md', REPORT), '--review', REVIEW)
@@ -135,6 +140,7 @@ class Acceptance(unittest.TestCase):
         with self.assertRaises(ValueError):
             self.act('authorize', audience='public', decision='禁止扩大受众')
         release = self.cli('authorize', r, '--audience', 'private', '--decision', '隔离测试用的合成决定')
+        self.assertEqual(release['receipt']['binding']['build'], check['preflight']['build_id'])
         receipt = release['receipt']['path']
         # Synthetic receipt exercises validation paths only. No site is published in this test.
         fake = dict(release['receipt']['binding'], audience='private', deployment='test-placeholder',
@@ -218,7 +224,7 @@ class Acceptance(unittest.TestCase):
             self.act('submit', file=self.write('design.md', DESIGN))
             self.act('submit', file=self.write('cases.md', CASES))
 
-    def green(self):
+    def unit_green(self):
         self.act('check', kind='red', target=['add.py'], argv=TEST)
         with self.assertRaises(ValueError):
             self.act('check', kind='green', argv=TEST)
@@ -226,7 +232,116 @@ class Acceptance(unittest.TestCase):
         with self.assertRaises(ValueError):
             self.act('check', kind='green', argv=INTEGRATION)
         self.act('check', kind='green', argv=TEST)
-        self.act('submit', file=self.write('code.md', VERIFIED), changed=['add.py'], review=REVIEW)
+
+    def preflight(self):
+        self.act('check', kind='build', argv=BUILD, artifact='add.pyc')
+        return self.act('check', kind='integration', scope=SCOPE, argv=INTEGRATION)
+
+    def submit_code(self):
+        return self.act('submit', file=self.write('code.md', VERIFIED), changed=['add.py'], review=REVIEW)
+
+    def green(self):
+        self.unit_green()
+        self.preflight()
+        self.submit_code()
+
+    def test_preflight_required_and_pinned(self):
+        self.code()
+        self.unit_green()
+        with self.assertRaisesRegex(ValueError, 'build'):
+            self.submit_code()
+        with self.assertRaises(ValueError):
+            self.act('check', kind='integration', scope=SCOPE, argv=INTEGRATION)
+        with self.assertRaises(ValueError):
+            self.act('check', kind='build', argv=TEST)
+        self.act('check', kind='build', argv=BUILD, artifact='add.pyc')
+        with self.assertRaisesRegex(ValueError, 'integration'):
+            self.submit_code()
+        for argv, scope in [(INTEGRATION, ''), (TEST, SCOPE), (BUILD, SCOPE)]:
+            with self.assertRaises(ValueError):
+                self.act('check', kind='integration', scope=scope, argv=argv)
+        self.act('check', kind='integration', scope=SCOPE, argv=INTEGRATION)
+        self.write('add.pyc', 'another build')
+        with self.assertRaisesRegex(ValueError, 'artifact'):
+            self.submit_code()
+        self.act('check', kind='build', argv=BUILD, artifact='add.pyc')
+        with self.assertRaisesRegex(ValueError, 'integration'):
+            self.submit_code()
+        self.act('check', kind='integration', scope=SCOPE, argv=INTEGRATION)
+        v = self.submit_code()
+        self.assertEqual(v['stage'], 6)
+        self.assertEqual(v['handoff']['scope'], SCOPE)
+        self.assertEqual(v['handoff']['integration'], 0)
+        self.assertEqual(v['handoff']['build'], 0)
+        self.assertEqual(len(v['handoff']['build_id']), 64)
+        self.assertNotIn(SCOPE, str(self.events()))
+        self.assertNotIn('py_compile', str(self.events()))
+        with self.assertRaises(ValueError):
+            self.act('submit', file=self.write('report.md', REPORT), review=REVIEW)
+
+    def test_preflight_build_failure_and_retry(self):
+        self.code()
+        self.unit_green()
+        v = self.act('check', kind='build', argv=[sys.executable, '-c', 'exit(2)'])
+        self.assertEqual((v['state'], v['reason'], v['preflight']['build']), ('failed', 'build', 2))
+        self.assertEqual(self.act('retry')['stage'], 5)
+        self.preflight()
+        self.assertEqual(self.submit_code()['stage'], 6)
+
+    def test_preflight_stale_output_and_failed_integration(self):
+        self.code()
+        self.unit_green()
+        self.write('add.pyc', 'old output')
+        old = self.act('check', kind='build', argv=[sys.executable, '-c', 'pass'], artifact='add.pyc')
+        self.assertEqual((old['state'], old['reason']), ('failed', 'build'))
+        self.act('retry')
+        self.act('check', kind='build', argv=BUILD, artifact='add.pyc')
+        original = [sys.executable, '-B', 'export.py']
+        self.write('export.py', 'from pathlib import Path\nassert Path("ready").is_file()\n')
+        v = self.act('check', kind='integration', scope=SCOPE, argv=original)
+        self.assertEqual((v['state'], v['reason']), ('failed', 'test'))
+        self.assertEqual(self.act('retry')['original_case']['stage'], 5)
+        self.act('check', kind='build', argv=BUILD, artifact='add.pyc')
+        self.write('export.py', 'pass')
+        with self.assertRaisesRegex(ValueError, 'original'):
+            self.act('check', kind='retest', argv=original)
+        self.write('ready', 'ok')
+        self.write('export.py', 'from pathlib import Path\nassert Path("ready").is_file()\n')
+        self.act('check', kind='retest', argv=original)
+        self.act('check', kind='integration', scope=SCOPE, argv=INTEGRATION)
+        self.assertEqual(self.submit_code()['stage'], 6)
+
+    def test_original_integration_retest_cannot_be_substituted(self):
+        self.code()
+        self.green()
+        original = [sys.executable, '-B', 'boundary.py', 'add.pyc']
+        self.write('boundary.py', 'import sys,runpy\nassert runpy.run_path(sys.argv[1])["inc"](0.9) == 1\n')
+        self.assertEqual(self.act('check', kind='test', argv=original)['state'], 'failed')
+        self.act('repair')
+        unit = [sys.executable, '-B', '-c', 'from add import inc; assert inc(0.9) == 1']
+        self.act('check', kind='red', target=['add.py'], argv=unit)
+        self.write('add.py', 'def inc(x):\n    return int(x) + 1\n')
+        self.act('check', kind='green', argv=unit)
+        self.act('check', kind='build', argv=BUILD, artifact='add.pyc')
+        with self.assertRaisesRegex(ValueError, 'retest'):
+            self.act('check', kind='integration', scope=SCOPE, argv=INTEGRATION)
+        with self.assertRaisesRegex(ValueError, 'original'):
+            self.act('check', kind='retest', argv=INTEGRATION)
+        self.act('check', kind='retest', argv=original)
+        self.act('check', kind='integration', scope=SCOPE, argv=INTEGRATION)
+        self.assertEqual(self.submit_code()['handoff']['retest'], 0)
+
+
+    def test_rejected_delivery_cannot_be_archived(self):
+        self.code()
+        self.green()
+        self.act('check', kind='test', argv=INTEGRATION)
+        self.act('submit', file=self.write('report.md', REPORT), review=REVIEW)
+        self.act('skip', decision='本地交付验证')
+        self.act('assess', data=dict(metric='signoff',ref='rejection',score=40,accepted=False))
+        with self.assertRaisesRegex(ValueError, 'rejected'):
+            self.act('submit', file='report.md', knowledge=VERIFIED)
+        self.assertNotEqual(self.act('status')['state'], 'completed')
 
     def test_delivery_closure(self):
         import zipfile, inspect
@@ -280,10 +395,16 @@ class Acceptance(unittest.TestCase):
         self.assertEqual(self.act('check', kind='red', target=['add.py'], argv=['./missing'])['state'], 'failed')
         self.assertEqual(self.act('retry')['attempt'], 2)
         self.green()
-        self.act('check', kind='test', argv=[sys.executable, '-c', 'exit(1)'])
+        original = [sys.executable, '-B', '-c', 'from add import inc; assert inc(1.8) == 2']
+        self.assertEqual(self.act('check', kind='test', argv=original)['state'], 'failed')
         self.assertEqual(self.act('repair')['attempt'], 3)
-        self.write('add.py', 'def inc(x):\n    return x-1\n')
-        self.green()
+        self.act('check', kind='red', target=['add.py'], argv=original)
+        self.write('add.py', 'def inc(x):\n    return int(x) + 1\n')
+        self.act('check', kind='green', argv=original)
+        self.act('check', kind='build', argv=BUILD, artifact='add.pyc')
+        self.act('check', kind='retest', argv=original)
+        self.act('check', kind='integration', scope=SCOPE, argv=INTEGRATION)
+        self.submit_code()
         self.act('check', kind='test', argv=INTEGRATION)
         self.act('submit', file=self.write('report.md', REPORT), review=REVIEW)
         self.act('skip', decision='只需本地验证')

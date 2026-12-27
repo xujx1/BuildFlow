@@ -85,10 +85,18 @@ class Flow:
             e=json.loads(body)
             p=e['payload']
             if p['kind']=='stage' and (stage is None or (p['stage'],p['attempt'])==(stage,attempt)):return e
+    def require_accepted_if_reviewed(self,run):
+        row=self.db.execute("""SELECT json_extract(event,'$.payload.accepted') FROM queue
+            WHERE run=? AND json_extract(event,'$.payload.metric')='signoff'
+            ORDER BY seq DESC LIMIT 1""",(run,)).fetchone()
+        if row and row[0]!=1:raise ValueError('Repair, verify and accept a rejected delivery before archival')
+
     def append(self,run,p,turn=None):
         with self.db:
             self.db.execute('BEGIN IMMEDIATE')
             self.session(run,flush=p['kind'] in ('evidence','artifact','knowledge','trace'))
+            if p['kind']=='stage' and p.get('stage')==8 and p.get('state')=='completed':
+                self.require_accepted_if_reviewed(run)
             if p['kind']=='trace':
                 if self.db.execute("SELECT 1 FROM queue WHERE run=? AND json_extract(event,'$.payload.kind')='trace'",(run,)).fetchone():
                     return False

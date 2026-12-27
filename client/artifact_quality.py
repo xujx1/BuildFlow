@@ -9,6 +9,16 @@ SECTIONS = {
 }
 
 
+# Normalize only supported headings before duplicate detection.
+ENGLISH_SECTIONS = {
+    3: ('Requirements mapping', 'Storage', 'Permissions', 'Rollback'),
+    4: ('Success', 'Failure', 'Unauthorized access', 'Recovery'),
+    6: ('Verification scope', 'Verification results'),
+}
+ALIASES = {name.casefold(): SECTIONS[stage][i] for stage, names in ENGLISH_SECTIONS.items()
+           for i, name in enumerate(names)}
+
+
 def _body(value):
     if not isinstance(value, str):
         return ''
@@ -28,11 +38,13 @@ def _sections(text):
     """Reject repeated sections and headings hidden inside comments/code fences."""
     if not isinstance(text, str):
         return {}
+    text = text.replace('\r\n', '\n')
     text = re.sub(r'<!--.*?(?:-->|$)', '', text, flags=re.S)
     text = re.sub(r'^(\x60{3,}|~{3,}).*?(?:^\1\s*$|\Z)', '', text, flags=re.M | re.S)
     parts = re.split(r'^##[ \t]+(.+?)[ \t]*$', text, flags=re.M)
     values = {}
     for key, body in zip(parts[1::2], parts[2::2]):
+        key = ALIASES.get(key.casefold(), key)
         values[key] = body.strip() if key not in values else ''
     return values
 
@@ -76,7 +88,7 @@ def evaluate(stage, evidence, rubric=None, *, candidate=False):
         raise ValueError('Stage mismatch')
     text = get('text')
     if stage == 8 and isinstance(text, str):
-        text = re.split(r'^##[ \t]+阶段记录[ \t]*$', text, maxsplit=1, flags=re.M)[0]
+        text = re.split(r'(?i)^##[ \t]+(?:阶段记录|Stage records)[ \t]*$', text, maxsplit=1, flags=re.M)[0]
     doc = _meaningful(text)
     review = _meaningful(get('review'))
     checks = {}

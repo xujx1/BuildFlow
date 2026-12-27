@@ -4,6 +4,7 @@ import {ReactFlow,ViewportPortal,Background,Handle,MarkerType,Position,ReactFlow
 import '@xyflow/react/dist/style.css'
 import './flow.css'
 
+const L=(zh,en)=>document.documentElement.lang==='zh-CN'?zh:en
 const paths=[
  'M3 5h7l3 3h8v12H3zM3 12h18',
  'M5 3h10l4 4v14H5zM14 3v6h5M9 12h6M9 16h4',
@@ -22,17 +23,17 @@ const glyph={
 function Icon({symbol,size=17}){
  return <svg aria-hidden="true" width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.85" strokeLinejoin="round" strokeLinecap="round"><path d={glyph[symbol]||paths[symbol]}/></svg>
 }
-const stateNames={done:'已完成',completed:'已完成',failed:'异常',waiting:'待确认',running:'执行中',skipped:'已跳过',unknown:'未采集',idle:'未开始',evidence:'有历史资料'}
+const stateNames={done:L("已完成","Completed"),completed:L("已完成","Completed"),failed:L("异常","Failed"),waiting:L("待确认","Needs review"),running:L("执行中","Running"),skipped:L("已跳过","Skipped"),unknown:L("未采集","No data"),idle:L("未开始","Not started"),evidence:L("有历史资料","History")}
 function Stage({data:d,sourcePosition,targetPosition}){
  return <div className={'bf-card bf-'+d.status+(d.hot?' hot':'')}>
   {d.stage>0&&<Handle position={targetPosition} type="target"/>}
   <div className="bf-row"><code>S{d.stage}</code><span className="bf-tag">{d.label||stateNames[d.status]}</span></div>
   <strong>{d.name}</strong>
   <div className="bf-row bf-foot">
-   <span>{d.past&&<small title="取自更早的执行">历史 </small>}{d.version?'v'+d.version:d.attempt?'第 '+d.attempt+' 轮':'—'}</span>
-   {d.docs>0&&<span className="bf-doc" title="已核验产物"><Icon symbol="doc" size={13}/>{d.docs}</span>}
+   <span>{d.past&&<small title={L("取自更早的执行","From an earlier run")}>{L("历史","Past")} </small>}{d.version?'v'+d.version:d.attempt?L("第 ","Round ")+d.attempt+L(" 轮"," "):'—'}</span>
+   {d.docs>0&&<span className="bf-doc" title={L("已核验产物","Verified artifacts")}><Icon symbol="doc" size={13}/>{d.docs}</span>}
    {d.trace&&<a className="nodrag nopan" href={d.trace} target="_blank" rel="noopener noreferrer"
-     title="查看该节点所属执行的 Trace" aria-label={d.name+' Trace'} onClick={e=>e.stopPropagation()}>Trace ↗</a>}
+     title={L("查看该节点所属执行的 Trace","Open stage Trace")} aria-label={d.name+' Trace'} onClick={e=>e.stopPropagation()}>Trace ↗</a>}
   </div>
   {d.stage<8&&<Handle position={sourcePosition} type="source"/>}
  </div>
@@ -64,7 +65,7 @@ function routesFor(records){
   if(!groups.has(key))groups.set(key,{key,fromStage:r.fromStage,stage:r.stage,list:[]})
   groups.get(key).list.push(r)
  }
- return [...groups.values()].map(r=>({...r,title:`S${r.fromStage} → S${r.stage} · ${r.list.length} 次`}))
+ return [...groups.values()].map(r=>({...r,title:`S${r.fromStage} → S${r.stage} · ${r.list.length} ${L("次","×")}`}))
 }
 function routeGeometry(nodes,r,lanes){
  const a=nodes[r.fromStage],b=nodes[r.stage]
@@ -104,28 +105,31 @@ function Routes({paths,open,leave}){
  </svg></ViewportPortal>
 }
 function Reason({r}){
- return <span><b className={'actor '+r.source}>{r.sourceLabel}</b>{r.cause}{r.inferred?'（按事件顺序推断）':''}</span>
+ return <span><b className={'actor '+r.source}>{r.sourceLabel}</b>{r.cause}{r.inferred?L("（按事件顺序推断）"," (inferred from events)"):''}</span>
 }
 function History({item}){
  const {returns:rows,sequence}=item
  const counts=key=>rows.filter(r=>r.source===key).length
  return <div className="bf-reasons">
-  <div className="bf-tally"><b>重开 {rows.length} 次</b>跨节点 {rows.filter(r=>r.stage!==r.fromStage).length} 次　人工 {counts('human')} 次 · AI {counts('ai')} 次
-    {counts('unknown')>0&&' · 来源未记录 '+counts('unknown')+' 次'}</div>
+  <div className="bf-tally"><b>{L("重开","Reopened")} {rows.length} {L("次","")}</b>{L("跨节点","Across stages")} {rows.filter(r=>r.stage!==r.fromStage).length} {L("次","")}　{L("人工","Human")} {counts('human')} {L("次","")} · AI {counts('ai')} {L("次","")}
+    {counts('unknown')>0&&L(" · 来源未记录 "," · Unknown source ")+counts('unknown')+L(" 次"," times")}</div>
   <div className="bf-stream">{rows.map((r,i)=><div key={i} className="bf-line">
-   <time>{r.time}</time><strong>{r.stage===r.fromStage?'重试':'回退'}　S{r.fromStage} → S{r.stage}</strong><Reason r={r}/>
-   <details><summary>轮次与依据</summary>
+   <time>{r.time}</time><strong>{r.stage===r.fromStage?L("重试","Retry"):L("回退","Return")}　S{r.fromStage} → S{r.stage}</strong><Reason r={r}/>
+   <details><summary>{L("轮次与依据","Attempts and evidence")}</summary>
    <button onClick={()=>item.stage(r.fromStage,r.fromAttempt,r.index)}>{r.fromLabel}</button> →
    <button onClick={()=>item.stage(r.stage,r.attempt,r.index)}>{r.toLabel}</button></details>
   </div>)}</div>
-  {sequence.length>0&&<details><summary>执行顺序记录</summary><div className="bf-stream">{sequence.map((r,i)=>
-   <button key={i} className="bf-event" onClick={()=>item.stage(r.stage,r.attempt,r.index)}>{r.time}　 S{r.stage} · {item.stages[r.stage].name}　 第 {r.attempt} 轮　 {r.label}</button>)}</div></details>}
+  {sequence.length>0&&<details><summary>{L("执行顺序记录","Execution timeline")}</summary><div className="bf-stream">{sequence.map((r,i)=>
+   <button key={i} className="bf-event" onClick={()=>item.stage(r.stage,r.attempt,r.index)}>{r.time}　 S{r.stage} · {item.stages[r.stage].name}　 {L("第","Round")} {r.attempt} {L("轮","")}　 {r.label}</button>)}</div></details>}
  </div>
 }
 function Canvas({item,wide,toggle}){
  const container=useRef(null),timer=useRef(null)
  const [size,setSize]=useState({width:0,height:0})
- const [visible,setVisible]=useState(false),[tip,setTip]=useState(null)
+ const [visible,setVisible]=useState(()=>!!(item.inline&&history.state?.showOrder)),[tip,setTip]=useState(null)
+ useEffect(()=>{
+  if(item.inline&&history.state?.showOrder)history.replaceState({...history.state,showOrder:false},'',location.href)
+ },[item.inline])
  const flow=useReactFlow()
  const {zoom}=useViewport()
  const narrow=size.width<961
@@ -180,13 +184,13 @@ function Canvas({item,wide,toggle}){
   return <button title={label} aria-label={label} onClick={action}>{icon?<Icon symbol={icon}/>:label}</button>
  }
  return <>
- <div className="bf-bar"><strong>执行状态</strong><span>交付依赖</span>
- {lines.length>0&&<span className="bf-dashed">节点回退</span>}
- {item.inline&&<button className="bf-toggle" aria-expanded={visible} onClick={()=>{hide();setVisible(!visible)}}>执行顺序 · 重开 {item.returns.length} 次</button>}
+ <div className="bf-bar"><strong>{L("执行状态","Run status")}</strong><span>{L("交付依赖","Dependencies")}</span>
+ {lines.length>0&&<span className="bf-dashed">{L("节点回退","Returns")}</span>}
+ {item.inline&&size.width>0&&<button className="bf-toggle" aria-expanded={visible} onClick={()=>{hide();setVisible(!visible)}}>{L("执行顺序","Execution order")} · {L("重开","Reopened")} {item.returns.length} {L("次","")}</button>}
  <div className="bf-ctrl">
- {ctrl('缩小','minus',()=>flow.zoomOut())}<span>{Math.round(zoom*100)}%</span>{ctrl('放大','plus',()=>flow.zoomIn())}
- {ctrl('适应画布',null,()=>fit())}{ctrl('恢复节点布局','reset',()=>{setPositions({});fit(true)})}
- {ctrl(wide?'退出大图':'展开大图',wide?'shrink':'expand',toggle)}
+ {ctrl(L("缩小","Zoom out"),'minus',()=>flow.zoomOut())}<span>{Math.round(zoom*100)}%</span>{ctrl(L("放大","Zoom in"),'plus',()=>flow.zoomIn())}
+ {ctrl(L("适应画布","Fit"),null,()=>fit())}{ctrl(L("恢复节点布局","Reset layout"),'reset',()=>{setPositions({});fit(true)})}
+ {ctrl(wide?L("退出大图","Exit full view"):L("展开大图","Expand"),wide?'shrink':'expand',toggle)}
  </div></div>
  <div ref={container} className="bf-canvas">
  {size.width>0&&<ReactFlow {...graph} nodeTypes={types} minZoom={0.2} maxZoom={2.5}
@@ -203,7 +207,7 @@ function Canvas({item,wide,toggle}){
   {lines.length>0&&<Routes paths={lines} open={open} leave={leave}/>}
  </ReactFlow>}
  {route&&<aside className="bf-tip" style={{left:tip.left,top:tip.top}} onMouseEnter={hold} onMouseLeave={leave}>
- <header>S{route.fromStage} → S{route.stage} · 重开 {route.list.length} 次<button aria-label="关闭回退详情" onClick={hide}>×</button></header>
+ <header>S{route.fromStage} → S{route.stage} · {L("重开","Reopened")} {route.list.length} {L("次","")} <button aria-label={L("关闭回退详情","Close return details")} onClick={hide}>×</button></header>
  {route.list.map((r,i)=><div key={i}><time>{r.time}</time><Reason r={r}/></div>)}</aside>}
  </div>
  {visible&&<History item={item}/>}
@@ -221,16 +225,16 @@ function Board({item}){
  {!item.inline&&<div className="bf-detailhead">
   <div className="bf-row">
    <div className="bf-name"><h2>{item.name}</h2><span className={'bf-tag bf-'+item.status}>{item.label||stateNames[item.status]}</span></div>
-   <button className="link" onClick={item.detail}>执行详情 <span aria-hidden="true">›</span></button>
+   <button className="link" onClick={item.detail}>{L("执行详情","Run details")} <span aria-hidden="true">›</span></button>
   </div>
   <p className="bf-summary">{item.trace}</p>
   <div className="bf-context">
-   <span>当前阶段 <b>{focus?.name||'—'}</b></span>
-   <span>耗时 <b data-start-ms={item.clockStart}>{item.elapsed}</b></span>
-   <span>需求 Token <b>{item.tokens}</b></span>
+   <span>{L("当前阶段","Current stage")} <b>{focus?.name||'—'}</b></span>
+   <span>{L("耗时","Duration")} <b data-start-ms={item.clockStart}>{item.elapsed}</b></span>
+   <span>{L("需求","Request")} Token <b>{item.tokens}</b></span>
   </div>
  </div>}
- <div className="bf-heading"><h2>节点与交付物</h2><small>点击节点查看详情，点击 Trace 查看执行链路</small><small>最近更新　{item.time}</small></div>
+ <div className="bf-heading"><h2>{L("节点与交付物","Stages and artifacts")}</h2><small>{L("点击节点查看详情，点击","Select a stage for details or")} Trace {L("查看执行链路","for the execution trace")}</small><small>{L("最近更新","Updated")}　{item.time}</small></div>
  <ReactFlowProvider><Canvas item={item} wide={wide} toggle={()=>setWide(!wide)}/></ReactFlowProvider>
  </section>
 }

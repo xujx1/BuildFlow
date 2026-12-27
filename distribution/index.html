@@ -1,29 +1,51 @@
 <!doctype html>
-<html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>BuildFlow · 开发者快速开始</title>
+<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>BuildFlow · Quick start</title>
 <style>
 *{box-sizing:border-box}body{margin:0;background:#f6f8fa;color:#14273e;font:15px/1.65 system-ui,-apple-system,sans-serif}main,header{max-width:1280px;margin:auto;padding:0 4vw}header,nav,.strip,.actions{display:flex;align-items:center;gap:12px;flex-wrap:wrap}header{padding-block:22px;border-bottom:1px solid #dfe5eb}header strong{font-size:23px;letter-spacing:-1px;margin-right:auto}header svg{width:32px}.tag,small{color:#526782;font-size:13px}.tag{border:1px solid #d8e1ea;border-radius:6px;padding:2px 8px}main{padding-block:clamp(28px,6vw,92px)}section{display:grid;grid-template-columns:35fr 65fr;gap:4vw;align-items:center}article,figure{min-width:0;margin:0}h1{font-weight:740;font-size:clamp(36px,3.55vw,58px);letter-spacing:-.045em;line-height:1.24;margin:20px 0}em{font-style:normal;color:#007966}p{color:#4d6079;font-size:16px}button{cursor:pointer;color:#31506a;border:0;font:inherit;font-size:14px;border-radius:8px;background:transparent;padding:8px 13px}button:hover{background:#e4eaf0}button[aria-pressed=true]{background:#e0f2ec;color:#006854;font-weight:650}button:focus-visible{outline:3px solid #2662eb}.strip{justify-content:space-between;margin-bottom:12px}nav{gap:4px}#pic{aspect-ratio:8/5;object-fit:contain}#zoom{width:100%;padding:0;display:block;background:white;border:1px solid #d3dbe7;border-radius:12px;box-shadow:0 14px 40px #21395812;overflow:hidden}img{display:block;width:100%;height:auto}.actions{margin-top:28px;gap:0}pre{margin:10px 0 14px;border-radius:10px;padding:16px;background:#132b39;color:#d2fff4;white-space:pre-wrap;word-break:break-all;font:13px/1.7 ui-monospace,monospace;min-height:92px}details{border-block:1px solid #d8e2e8;padding:16px 0;margin-top:48px;color:#465e74}summary{cursor:pointer;color:#233e56;font-weight:600}figcaption{margin-top:14px;color:#526782}dialog{border:0;border-radius:10px;max-width:94vw;padding:8px}dialog::backdrop{background:#102238b8}dialog img{max-height:80vh;object-fit:contain}dialog button{float:right}#label{letter-spacing:.1em;color:#007966;font:600 12px ui-monospace,monospace}#note{min-height:43px;display:block}
 @media(max-width:900px){section{display:block}figure{margin-top:24px}.strip{gap:3px}nav button{padding:8px}h1{font-size:36px}header{gap:7px}.tag{font-size:11px}details{margin-top:22px}}
 </style>
-<header><svg viewBox="0 0 32 32" aria-hidden="true"><path fill="#06b99c" d="M1 9 16 1l15 8-15 8z"/><path fill="#008775" d="M1 13l15 8 15-8v5l-15 8-15-8z"/><path fill="#124a4e" d="M1 22l15 8 15-8v4l-15 7-15-7z"/></svg><strong>BuildFlow</strong><span class="tag">2.0.0-rc.1</span><small>私有候选版</small></header>
+<header><svg viewBox="0 0 32 32" aria-hidden="true"><path fill="#06b99c" d="M1 9 16 1l15 8-15 8z"/><path fill="#008775" d="M1 13l15 8 15-8v5l-15 8-15-8z"/><path fill="#124a4e" d="M1 22l15 8 15-8v4l-15 7-15-7z"/></svg><strong>BuildFlow</strong><span class="tag">2.0.0-rc.2</span><button id="lang">简体中文</button></header>
 <main><section><article><div id="label">CODEX / QUICK START</div>
-<h1>一次需求，<br><em>看清每次回退。</em></h1>
-<p>在 Codex 里推进开发，在浏览器查看九个阶段的进度、评审与交付物。先用本机示例走一遍，再接入自己的项目。</p>
-<div class="actions"><button aria-pressed="true">本机试用</button><button aria-pressed="false">安装插件</button></div>
+<h1></h1><p id="intro"></p>
+<div class="actions"><button></button><button></button></div>
 <pre id="cmd"></pre><small id="note" role="status"></small></article>
-<figure><div class="strip"><nav><button aria-pressed="false">需求列表</button><button aria-pressed="true">节点画布</button><button aria-pressed="false">节点详情</button></nav><small>合成示例 · 点击放大</small></div>
-<button id="zoom" aria-label="放大产品预览"><img id="pic" alt="九阶段流程图"></button><figcaption></figcaption></figure></section>
-<details><summary>运行环境与数据边界</summary><p>首版面向 macOS。需要 Node.js 24、Python 3.9+，安装插件需要 Codex，生成原型预览还需要 Chrome。本机示例在本机运行，不要求绑定云服务。使用自己的项目时只在明确调用技能后记录。远端接入需另行配置，卸载插件后保留本地历史。</p></details>
-<dialog><button>关闭预览</button><img alt="放大预览"></dialog></main>
+<figure><div class="strip"><nav><button></button><button></button><button></button></nav></div>
+<button id="zoom"><img id="pic" alt=""></button><figcaption></figcaption></figure></section>
+<details><summary></summary><p></p></details>
+<dialog><button></button><img alt=""></dialog></main>
 <script>
-const $=s=>document.querySelector(s),images=['@@list@@','@@graph@@','@@node@@'],d=$('dialog')
-function choices(s,n,show){const all=[...document.querySelectorAll(s+' button')];all.forEach((b,i)=>b.onclick=()=>{all.forEach(x=>x.setAttribute('aria-pressed',x===b));show(i)});all[n].click()}
-choices('.actions',0,i=>{
-$('#cmd').textContent=i?'codex plugin marketplace add .\ncodex plugin add buildflow@buildflow-labs':'python3 scripts/bf.py demo'
-$('#note').textContent=i?'在解压后的发行目录运行。新建本地会话，输入 $buildflow 开始。':'在解压后的发行目录运行，打开终端显示的本机地址。按 Ctrl+C 退出。'
-})
-choices('nav',1,i=>{$('#pic').src='data:image/png;base64,'+images[i];$('figcaption').textContent=$('#pic').alt=['从全部需求进入书架项目，查看最近一次执行。','点击「执行顺序」查看集成验证回到编码实现的原因。','点开编码节点，按轮次核对评审。点击遮罩回到画布。'][i]})
-$('#zoom').onclick=()=>{$('dialog img').src=$('#pic').src;d.showModal()}
-$('dialog button').onclick=()=>d.close()
-d.onclick=e=>{if(e.target===d)d.close()}
+const $=s=>document.querySelector(s)
+const images=[['@@dashboard-en@@','@@requests-en@@','@@detail-en@@'],['@@dashboard-zh-CN@@','@@requests-zh-CN@@','@@detail-zh-CN@@']]
+const dialog=$('dialog')
+let zh=false,action=0,view=2
+const tr=(en,cn)=>zh?cn:en
+function tabs(selector,labels,index,update){
+ document.querySelectorAll(selector+' button').forEach((b,i)=>{
+  b.textContent=labels[i]
+  b.setAttribute('aria-pressed',String(i===index))
+  b.onclick=()=>{update(i);render()}
+ })
+}
+function render(){
+ document.documentElement.lang=tr('en','zh-CN')
+ document.title='BuildFlow · '+tr('Quick start','快速开始')
+ $('#lang').textContent=tr('简体中文','English')
+ $('h1').innerHTML=tr('From Codex prompts<br><em>to tested features.</em>','从一句需求<br><em>到测试通过。</em>')
+ $('#intro').textContent=tr('Explore three sample requests. Follow a failed review back to the change that fixed it, then try the workflow in your own project.','从三条示例需求出发，查看一次评审退回和后续修复，再接入自己的项目。')
+ tabs('.actions',tr(['Try locally','Install plugin'],['本机试用','安装插件']),action,i=>action=i)
+ $('#cmd').textContent=action?'codex plugin marketplace add .\ncodex plugin add buildflow@buildflow-labs':'python3 scripts/bf.py doctor\npython3 scripts/bf.py demo'
+ $('#note').textContent=action?tr('Run in the extracted folder. Start a fresh Codex thread and invoke $buildflow.','在解压目录运行。新开 Codex 会话，输入 $buildflow。'):tr('Run in the extracted folder. Open the printed URL. Press Ctrl+C to stop.','在解压目录运行，打开终端显示的本机地址。按 Ctrl+C 退出。')
+ tabs('nav',tr(['Dashboard','Requests','Stage graph'],['需求看板','需求列表','节点画布']),view,i=>view=i)
+ $('#pic').src='data:image/png;base64,'+images[Number(zh)][view]
+ $('figcaption').textContent=$('#pic').alt=tr(['Select S5 to find requests that returned to coding.','Open the first request to see both rounds of coding.','The orange line shows a failed review returning to coding.'],['选择 S5 查看退回编码的需求。','打开第一条需求，查看两轮编码记录。','橙色虚线标出集成评审退回编码的路径。'])[view]
+ $('summary').textContent=tr('Requirements and privacy','运行环境与数据边界')
+ $('details p').textContent=tr('Use macOS with Node.js 24 and Python 3.9+. The in-memory demo works offline. Real projects need Codex and Chrome. Only explicitly enabled tasks are tracked. Removing the plugin preserves your history.','需要 macOS、Node.js 24 和 Python 3.9+。内存示例可离线运行。真实项目需要 Codex 和 Chrome，仅记录明确启用的任务。卸载插件会保留历史。')
+ $('dialog button').textContent=tr('Close preview','关闭预览')
+}
+$('#lang').onclick=()=>{zh=!zh;render()}
+$('#zoom').onclick=()=>{$('dialog img').src=$('#pic').src;$('dialog img').alt=$('#pic').alt;dialog.showModal()}
+$('dialog button').onclick=()=>dialog.close()
+dialog.onclick=e=>{if(e.target===dialog)dialog.close()}
+render()
 </script></html>

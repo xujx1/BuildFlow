@@ -21,3 +21,9 @@ python3 "$RUNTIME/scripts/bf.py" run --project "$PROJECT"
 ```
 
 主技能提到的 .local 目录属于用户项目。不要将产物写入插件安装目录。不能独立评审时保留待评审状态，禁止代填。
+
+## Local-only overrides / 本机模式
+
+Reply in the user's language. Start only on explicit invocation. The local launcher is for isolated projects. Never enable OpenSpec, a remote knowledge index, Feishu, telemetry or publication through this plugin. For local knowledge use the current project's product-specific .local/handbook-b.md or .local/handbook-c.md when available. Do not assume search_buildflow_knowledge is installed. Dashboard MCP access is optional and read-only.
+
+本机插件优先于通用说明。不要启用 OpenSpec、外部知识索引、飞书、遥测或发布。仅在当前项目、当前产品线查阅本机手册。未配置外部工具时继续本机流程。保留引擎提供的章节标题，正文使用用户选择的语言。

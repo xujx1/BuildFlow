@@ -38,8 +38,8 @@ description: 仅当用户明确调用 $buildflow 或要求本次研发使用 Bui
 1. 核对自动环境检查。需要决定时用 ask RUN --question "待决定事项" 记录，向用户提问，取得答复才用 answer RUN --number 序号 --decision "决定摘要" 登记。提交 PRD 时加 --html 交互页面路径，可加 --preview 真实预览图。核查预览、离线文件和 PRD 入口。仅在用户已认可本版需求时用 approve RUN --decision "决定摘要"。
 2. 实操产品原型。提交操作结果时加 --review "实测与审查结论"。取得本版原型确认后再 approve。需求或原型评审被拒时用 reject RUN --decision "修改理由" 返回需求并重新提交，保留旧版证据。
 3. 进入技术方案和测试设计时，按返回的技能逐项执行并分别 submit。快速模式在实现前仍要明确验证方法和回退点。
-4. 先写测试。用 check RUN red --target 实现文件 -- 测试程序 参数，多个实现文件重复 --target。核对失败确实来自缺失行为，修复后用 check RUN green -- 同一测试程序及参数。完成代码审查，submit 增加 --changed 实现文件 和 --review "审查结论"，多个实现文件重复 --changed，已有提交可加 --revision Git提交号。
-5. 用 check RUN test -- 集成程序 参数 执行验证。专业模式另用 check RUN regression -- 回归程序 参数。遇到代码缺陷时保留失败证据，repair RUN 返回编码补测。提交验证文档时加 --review "验证结论"。
+4. 先写测试。用 check RUN red --target 实现文件 -- 测试程序 参数，多个实现文件重复 --target。核对失败确实来自缺失行为，修复后用 check RUN green -- 同一测试程序及参数。按编码技能执行 check RUN build，有 original_case 时执行 check RUN retest，再执行 check RUN integration --scope "测试范围" -- 相关集成命令。核实当前构建和测试结果并完成代码审查，submit 增加 --changed 实现文件 和 --review "审查结论"，多个实现文件重复 --changed，已有提交可加 --revision Git提交号。
+5. 核对 handoff 的构建标识、测试范围和结果。用 check RUN test -- 集成程序 参数 执行验证。专业模式另用 check RUN regression -- 回归程序 参数。遇到代码缺陷时保留失败证据，repair RUN 返回编码补测。提交验证文档时加 --review "验证结论"。
 6. 发布前停下核对授权。明确本地交付时用 skip RUN --decision "本地交付决定"。仅在用户允许本项目私有部署时用 authorize RUN --audience private --decision "授权摘要"。严格按宿主 Sites 技能进行，发布前后分别用 get_site 核对本人可见和版本。验证成功后才能用 submit RUN --receipt 项目内回执文件。在引擎指定的 receipt.path 下写入 JSON，保留 receipt.binding 的 run、attempt 和 build，追加 audience 为 private、deployment 为部署 ID、version 为站点版本、url 为 HTTPS 站点根地址、status 为 succeeded、verified 为 true。
 7. 核对本轮阶段记录并填写复盘。用 submit RUN --knowledge "可供下一次迭代复用的经验" 完成本轮。向用户分别报告实际交付、未测项、部署状态、飞书回读与待同步项。完成后不得继续采集本轮事件。仅需重试已登记的待回读或失败文档时使用 sync RUN。
 

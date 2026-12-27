@@ -65,6 +65,11 @@ class Signals(unittest.TestCase):
         self.assertEqual(len([x for x in self.rows if x['payload']['kind']=='assessment']),7)
         self.assertNotIn('private',json.dumps(self.rows)+str(self.s.call.call_args_list))
         self.assertIn('buildflow.assessment.signoff',str(self.s.call.call_args_list))
+        with self.assertRaisesRegex(ValueError,'rejected delivery'):
+            self.c.stage(self.r,8,'completed')
+        self.c.stage(self.r,5,'done',attempt=2)
+        self.c.stage(self.r,6,'done',attempt=2)
+        post(metric='signoff',ref='confirmed',score=92,accepted=True)
         self.c.stage(self.r,8,'completed')
         with self.assertRaises(ValueError):post(**issue)
 

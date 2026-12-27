@@ -25,13 +25,17 @@ try{
  }
  const full=extract(''),plug=extract('-plugin'),src=extract('-source')
  for(const dir of [full,plug,src]){
-  for(const name of ['README.md','README.en.md']){
-   const intro=readFileSync(join(dir,name),'utf8').split('```sh')[0]
-   const images=Array.from(intro.matchAll(/!\[[^\]]+\]\((docs\/images\/[\w-]+\.png)\)/g),m=>m[1])
-   assert.deepEqual(images,['docs/images/requirements.png','docs/images/requirement-detail.png'])
+  for(const [name,lang] of [['README.md','en'],['README.zh-CN.md','zh-CN']]){
+   const doc=readFileSync(join(dir,name),'utf8')
+   const images=Array.from(doc.matchAll(/!\[[^\]]*\]\((docs\/images\/[\w-]+\.png)\)/g),m=>m[1])
+   assert.deepEqual(images,['detail','dashboard','requests'].map(k=>'docs/images/'+k+'-'+lang+'.png'))
    for(const path of images)assert.deepEqual(readFileSync(join(dir,path)),readFileSync(path))
   }
  }
+ const members=dir=>cmd(dir,'find','.','-type','f').trim().split('\n').map(p=>p.slice(2)).sort()
+ const pluginFiles=members(plug)
+ assert.deepEqual(members(full),[...pluginFiles,'index.html','CHANGELOG.md','CONTRIBUTING.md'].sort())
+ for(const path of pluginFiles)assert.deepEqual(readFileSync(join(plug,path)),readFileSync(join(full,path)),path)
  const source=readFileSync('distribution/source-files.txt','utf8').trim().split('\n')
  assert.deepEqual(cmd(src,'find','.','-type','f').trim().split('\n').map(p=>p.slice(2)).sort(),source.sort())
  for(const key of source) assert.deepEqual(readFileSync(join(src,key)),readFileSync(key),key)
@@ -39,16 +43,16 @@ try{
 import sys,os,pathlib
 sys.path.insert(0,'scripts')
 import release
-f=pathlib.Path('README.md')
-f.unlink()
+f=pathlib.Path('negative-input.md')
 f.symlink_to('LICENSE')
 for value in [None, 'sk-'+'lf-'+'Z'*36, 'https://'+'owner.'+'chatgpt.site', '/Use'+'rs/test/private']:
  if value:
   f.unlink()
   f.write_text(value)
- try:release.read('README.md')
+ try:release.read('negative-input.md')
  except ValueError:continue
  raise AssertionError('unsafe input accepted')
+f.unlink()
 `)
  console.log('PASS checksums, exact source list and rejected inputs')
  const cli=(...a)=>cmd(plug,'codex','plugin',...a)
@@ -102,11 +106,16 @@ for value in [None, 'sk-'+'lf-'+'Z'*36, 'https://'+'owner.'+'chatgpt.site', '/Us
 try{
 for(const width of [1360,375]){
 const p=await b.newPage({offline:true,viewport:{width,height:850}})
+p.setDefaultTimeout(30000)
 await p.goto(pathToFileURL(join(full,'index.html')).href)
+assert(await p.evaluate(()=>document.documentElement.scrollWidth<=innerWidth))
+assert.equal(await p.locator('html').getAttribute('lang'),'en')
+await p.getByText('Try locally',{exact:true}).click()
+await p.getByText('简体中文',{exact:true}).click()
 assert(await p.evaluate(()=>document.documentElement.scrollWidth<=innerWidth))
 await p.getByText('安装插件',{exact:true}).click()
 assert.match(await p.innerText('pre'),/codex plugin/)
-for(const label of ['需求列表','节点详情','节点画布']){
+for(const label of ['需求看板','需求列表','节点画布']){
  await p.getByText(label,{exact:true}).click()
  await p.locator('#zoom').focus()
  await p.keyboard.press('Enter')

@@ -24,12 +24,13 @@ function limited(request){
 export default {async fetch(request,env){
  const path=new URL(request.url).pathname
  const owner=identity(request,env)
- if(path.startsWith('/v1/')){
+ if(path.startsWith('/v1/')||path==='/mcp'){
   if(path==='/v1/events'&&limited(request))return new Response(null,{status:429,headers:{'retry-after':'60'}})
   return api(request,env,owner)
  }
- if(!['/','/demo','/demo/'].includes(path))return new Response(null,{status:404})
- return new Response(path==='/'&&owner?live:demo,{headers:{
+ if(path==='/dev'&&!owner)return new Response(null,{status:401})
+ if(!['/','/dev','/demo','/demo/'].includes(path))return new Response(null,{status:404})
+ return new Response((path==='/'||path==='/dev')&&owner?live:demo,{headers:{
   'content-type':'text/html;charset=utf-8','cache-control':'private, no-store','referrer-policy':'no-referrer',
   'x-robots-tag':'noindex,nofollow','x-content-type-options':'nosniff',
   'content-security-policy':"default-src 'none'; connect-src 'self'; img-src data:; style-src 'unsafe-inline'; script-src 'unsafe-inline'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"

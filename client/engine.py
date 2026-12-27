@@ -59,6 +59,10 @@ def digest(path):
         return h.hexdigest()
 
 
+def build_id(manifest):
+    return hashlib.sha256(json.dumps(manifest, sort_keys=True, separators=(',', ':')).encode()).hexdigest()
+
+
 def environment():
     return {'python': platform.python_version(), 'platform': platform.system(),
             **{tool: bool(shutil.which(tool)) for tool in ('git', 'node', 'npm', 'lark-cli')}}
@@ -162,6 +166,8 @@ class Engine:
         args = pending['args']
         if 'product' not in args:  # Interrupted pre-product release.
             args.update(self._event_resources(args['state']))
+        if args['stage'] == 8 and args['state'] == 'completed':
+            self.client.require_accepted_if_reviewed(self.data['run'])
         if not any(all(json.loads(body)['payload'].get(k) == args[k]
                        for k in ('stage', 'attempt', 'state')) for body, in events):
             self.client.stage(run, **args)
@@ -242,6 +248,20 @@ class Engine:
         if requested_change:
             step.update(requested_change=requested_change, change_code=self.data.pop('revision_kind','revision'),
                         from_stage=self.stage, from_attempt=self.step['attempt'])
+        if i == 5:
+            previous = steps[-1]
+            step['preflight'] = {}
+            # Keep the failing case across retries of this repair, never across a new requirement.
+            if previous['stage'] in (5, 6) and previous.get('original_case'):
+                step['original_case'] = previous['original_case']
+            if (previous['stage'] == 5 and previous.get('preflight') and previous.get('green') == 0
+                    and previous['reason'] in ('test', 'build', 'timeout', 'dependency')
+                    and self._code(previous['implementation']) == previous['implementation']
+                    and self._code(previous['scripts']) == previous['scripts']):
+                # An environment retry may rebuild identical code. Never copy the build or test result.
+                for key in ('baseline', 'scripts', 'red', 'red_command', 'green', 'green_command', 'implementation'):
+                    step[key] = previous[key]
+                step['reused_from'] = previous['attempt']
         steps.append(step)
         folder = self._folder(step)
         folder.mkdir(mode=0o700, exist_ok=True)
@@ -372,7 +392,16 @@ class Engine:
                     raise
         return self._code(sorted(scripts))
 
-    def _verify_code(self):
+    def _integration_scripts(self, argv):
+        # A command can take the executable under test as an argument. Its contents
+        # are pinned per build and must be allowed to change across a repair.
+        code = self._latest(5)
+        scripts = self._test_scripts(argv, ())
+        for path in (*code['implementation'], *code.get('preflight', {}).get('artifact', {})):
+            scripts.pop(path, None)
+        return scripts
+
+    def _verify_code(self, rebuilding=False):
         for step in reversed(self.data['steps']):
             if step['stage']==5:break
             if step['stage']==6:
@@ -383,10 +412,17 @@ class Engine:
         sealed = code['implementation']
         require(self._code(code['scripts']) == code['scripts'], 'Test file changed. Return to coding and retest.')
         require(self._code(sealed) == sealed, 'Implementation changed. Return to coding and retest.')
+        checks = code.get('preflight', {})
+        if checks and not rebuilding:
+            require(checks['build_id'] == build_id(sealed), 'Stale build identity')
+            if 'artifact' in checks:
+                require(self._code(checks['artifact']) == checks['artifact'], 'Build artifact changed. Rebuild and retest.')
+            scripts = checks.get('scripts', {})
+            require(self._code(scripts) == scripts, 'Integration test changed. Rebuild and retest.')
 
     def _receipt(self):
         manifest = self._latest(5)['implementation']
-        build = hashlib.sha256(json.dumps(manifest, sort_keys=True, separators=(',', ':')).encode()).hexdigest()
+        build = build_id(manifest)
         path = self._folder(self.step) / 'receipt.json'
         binding = dict(run=self.data['run'], attempt=self.step['attempt'], build=build)
         return dict(path=str(path.relative_to(self.root)), binding=binding,
@@ -451,6 +487,7 @@ class Engine:
                 from artifacts import LINKS
                 evidence['text'] = evidence['text'].removesuffix(LINKS)
         if self.stage == 8:
+            self.client.require_accepted_if_reviewed(self.data['run'])
             last = [self._latest(i) for i in range(8)]
             evidence.update(completed=[s['stage'] for s in last if s['state'] == 'done'],
                             skipped=[s['stage'] for s in last if s['state'] == 'skipped'])
@@ -545,6 +582,11 @@ class Engine:
             s['review'] = note(review, 'review')
         if i == 5:
             require(s.get('green') == 0 and changed, 'Reproduce, fix and test first')
+            if 'preflight' in s:
+                checks = s['preflight']
+                require(checks.get('build') == 0, 'Run check RUN build -- <build command> first')
+                require(not s.get('original_case') or checks.get('retest') == 0, 'Run check RUN retest for the original failure')
+                require(checks.get('integration') == 0, 'Run check RUN integration --scope <scope> -- <integration command>')
             self._verify_code()
             require(self._code(changed) == s['implementation'], 'Supply the exact tested changes')
             s['changed'] = list(s['implementation'])
@@ -580,12 +622,78 @@ class Engine:
         else:
             self._finish()
 
-    def _check(self, kind, argv, target=None, timeout=300):
+    def _preflight(self, kind, argv, signature, timeout, artifact, scope):
         s = self.step
+        require(self.stage == 5 and s['state'] == 'running' and s.get('green') == 0 and 'preflight' in s,
+                'Run preflight after green in the active coding attempt')
+        self._verify_code(rebuilding=kind == 'build')
+        original = s.get('original_case')
+        scripts = {}
+        if kind == 'build':
+            require(signature != s['green_command'], 'Supply a distinct project build')
+            if artifact:
+                output = self._input(artifact, code=True)
+                previous = output.stat() if output.exists() else None
+                name = str(output.relative_to(self.root))
+                require(name not in s['implementation'] and name not in s['scripts'],
+                        'Build output must be separate from source and test inputs')
+            checks = s['preflight'] = dict(build_id=build_id(s['implementation']))
+        else:
+            checks = s['preflight']
+            require(checks.get('build') == 0, 'Complete the build before integration checks')
+            scripts = self._integration_scripts(argv)
+            if kind == 'retest':
+                require(original and signature == original['command'] and scripts == original['scripts'],
+                        'Re-run the original failed command with unchanged test files')
+            else:
+                require(not original or checks.get('retest') == 0, 'Run the original retest first')
+                require(signature not in (s['green_command'], checks['build_command']),
+                        'Run a distinct integration check')
+                checks['scope'] = note(scope, 'integration scope')
+        # An interrupted rebuild or rerun must not leave a previously passing handoff.
+        checks.pop('integration', None)
+        checks.pop('integration_command', None)
+        if kind == 'retest':
+            checks.pop('retest', None)
+        self._save()
+        result = execute(self.root, argv, timeout)
+        checks[kind], checks[kind + '_command'] = result, signature
+        if result == 0 and artifact:
+            output = self._input(artifact, code=True)
+            current = output.stat() if output.is_file() else None
+            if not current or not current.st_size or (previous and previous.st_ino == current.st_ino
+                                                       and previous.st_mtime_ns == current.st_mtime_ns):
+                checks['artifact_error'] = 'Expected a fresh, nonempty build output'
+                self._emit('failed', 'build', self._evaluate(s))
+                return
+            checks['artifact'] = self._code([artifact])
+        if result != 0:
+            if kind == 'integration' and isinstance(result, int):
+                s['original_case'] = dict(command=signature, scripts=scripts, stage=5, attempt=s['attempt'])
+            reason = result if isinstance(result, str) else ('build' if kind == 'build' else 'test')
+            self._emit('failed', reason, self._evaluate(s))
+            return
+        if kind != 'build':
+            require(self._integration_scripts(argv) == scripts, 'Integration check modified its test')
+            checks.setdefault('scripts', {}).update(scripts)
+        self._verify_code()
+        self._save()
+        self.client.kick(self.data['run'])
+
+    def _check(self, kind, argv, target=None, timeout=300, artifact=None, scope=None):
+        s = self.step
+        require(not artifact or kind == 'build', 'Artifact belongs to build')
+        require(not scope or kind == 'integration', 'Scope belongs to integration')
+        signature = hashlib.sha256(json.dumps(argv).encode()).hexdigest()
+        if kind in ('build', 'integration', 'retest'):
+            return self._preflight(kind, argv, signature, timeout, artifact, scope)
         require(s['state'] == 'running' and ((self.stage == 5 and kind in ('red', 'green'))
                 or (self.stage == 6 and kind in ('test', 'regression'))), 'Check does not match active stage')
-        signature = hashlib.sha256(json.dumps(argv).encode()).hexdigest()
         if kind == 'red':
+            if 'reused_from' in s:
+                for key in ('reused_from', 'red', 'green', 'green_command', 'implementation'):
+                    s.pop(key)
+                s['preflight'] = {}
             require(target and 'red' not in s, 'Red check requires initial implementation targets')
             s['baseline'] = self._code(target)
             s['scripts'] = self._test_scripts(argv, s['baseline'])
@@ -599,9 +707,12 @@ class Engine:
             require(s.get('test') == 0 and signature != s['test_command'], 'Run a distinct regression after test')
         if self.stage == 6:
             self._verify_code()
+            scripts = self._integration_scripts(argv)
         result = execute(self.root, argv, timeout)
         s[kind], s[kind + '_command'] = result, signature
         if result != (1 if kind == 'red' else 0):
+            if self.stage == 6 and isinstance(result, int):
+                s['original_case'] = dict(command=signature, scripts=scripts, stage=6, attempt=s['attempt'])
             self._emit('failed', result if isinstance(result, str) else 'test', self._evaluate(s))
             return
         if kind in ('red', 'green'):
@@ -609,6 +720,8 @@ class Engine:
         if kind == 'green':
             require(before == self._code(before), 'Implementation was modified by the test')
             s['implementation'] = before
+            if 'preflight' in s:
+                s['preflight'] = {}
         self._save()
         self.client.kick(self.data['run'])
 
@@ -731,6 +844,17 @@ class Engine:
                                        'test', 'regression', 'changed', 'revision', 'review_request',
                                        'independent_review', 'from_stage', 'from_attempt', 'change_code',
                                        'requested_change') if k in s})
+        if self.stage == 5 and 'preflight' in s:
+            view['preflight'] = s['preflight']
+            view['preflight_instruction'] = ('绿灯后执行 check RUN build [--artifact 产物文件] -- 构建命令。'
+                '有 original_case 时先用 check RUN retest -- 原失败命令。'
+                '再用 check RUN integration --scope 测试范围 -- 相关集成命令，全部通过后提交。')
+            for key in ('original_case', 'reused_from'):
+                if key in s:
+                    view[key] = s[key]
+        if self.stage == 6 and 'preflight' in self._latest(5):
+            view['handoff'] = self._latest(5)['preflight']
+            view['handoff_instruction'] = '核对本轮构建和测试范围，独立执行集成验证。若有退回用例，先复测原失败场景。'
         if s['state'] == 'waiting' and s['reason'] == 'review':
             view['review_instruction'] = ('向独立的只读 Codex 子代理提供 review_request.packet，请其按固定评分规则逐项核实。'
                                           '将子代理的原始结构化结果保存到包内 response 指定的路径，再执行 '
@@ -841,7 +965,9 @@ def main(argv):
                 cmd.add_argument('--' + field)
             cmd.add_argument('--changed', action='append')
         if name == 'check':
-            cmd.add_argument('kind', choices=('red', 'green', 'test', 'regression'))
+            cmd.add_argument('kind', choices=('red', 'green', 'build', 'retest', 'integration', 'test', 'regression'))
+            cmd.add_argument('--artifact')
+            cmd.add_argument('--scope')
             cmd.add_argument('--target', action='append')
             cmd.add_argument('--timeout', type=int, default=300)
         if name in ('pause', 'fail'):

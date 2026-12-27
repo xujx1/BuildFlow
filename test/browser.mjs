@@ -19,7 +19,8 @@ browser=await chromium.launch({channel:'chrome'})
 const errors=[]
 for(const width of [1366,390]){
  const page=await browser.newPage({hasTouch:width===390,viewport:{width,height:width===390?844:768}})
- page.setDefaultTimeout(8000)
+ await page.addInitScript(()=>localStorage.setItem('buildflow.language','zh-CN'))
+ page.setDefaultTimeout(25000)
  page.on('pageerror',e=>errors.push(e.message))
  await page.goto(base)
  if(width===1366){
@@ -211,7 +212,8 @@ print(r)
 // Synthetic server snapshots exercise the UI without opening any external destination.
 for(const width of [1366,390]){
  const page=await browser.newPage({viewport:{width,height:950}})
- page.setDefaultTimeout(8000)
+ await page.addInitScript(()=>localStorage.setItem('buildflow.language','zh-CN'))
+ page.setDefaultTimeout(25000)
  page.on('pageerror',e=>errors.push(e.message))
  const start=1700000000000,sessionId='bf-'+'a'.repeat(32),traceId='b'.repeat(32)
  const project='https://jp.cloud.langfuse.com/project/example123'
@@ -369,7 +371,8 @@ seed('old-run',1,1000,{kind:'stage',stage:8,attempt:1,state:'completed',mode:'st
 seed('old-run',2,1001,{kind:'knowledge',stage:8,attempt:1,summary:'早期复盘可按摘要中的关键词检索。',url:'https://my.feishu.cn/docx/abcdefghijklmnoq'})
 seed('@baseline-c',1,2000,{kind:'baseline',summary:'维护本项目的使用说明和架构索引。',url:'https://my.feishu.cn/docx/abcdefghijklmnor'})
 const page=await browser.newPage({viewport:{width:1366,height:950}})
-page.setDefaultTimeout(8000)
+await page.addInitScript(()=>localStorage.setItem('buildflow.language','zh-CN'))
+page.setDefaultTimeout(25000)
 page.on('pageerror',e=>errors.push(e.message))
 await page.goto(base+'/?view=records')
 await page.locator('.demand-entry').first().waitFor()

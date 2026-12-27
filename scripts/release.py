@@ -25,7 +25,7 @@ HOST = re.compile(rb'(?i)(?<![\w.-])([\w.-]{1,253})\.(?:chatgpt\.site|feishu\.cn
 def validate(name, data):
     path = Path(name)
     if (path.is_absolute() or str(path) != name or '\\' in name or '..' in path.parts
-            or any(p.startswith(('.git', '.local', '.env', '.openai', '.codex/', '.dev.vars'))
+            or name != '.gitignore' and any(p.startswith(('.git', '.local', '.env', '.openai', '.codex/', '.dev.vars'))
                    or p in ('.codex', '.buildflow', '__pycache__') for p in path.parts)
             or path.suffix in ('.db', '.sqlite', '.log', '.pem', '.key', '.pyc')):
         raise ValueError('Excluded path: ' + name)
@@ -84,7 +84,7 @@ def main():
     version = json.loads(source['package.json'])['version']
     if not re.fullmatch(r'\d+\.\d+\.\d+-rc\.\d+', version):
         raise ValueError('Expected a private candidate')
-    if version != lock['version'] or version != json.loads(source[PLUGIN+'.codex-plugin/plugin.json'])['version']:
+    if version != lock['version'] or version != lock['packages']['']['version'] or version != json.loads(source[PLUGIN+'.codex-plugin/plugin.json'])['version']:
         raise ValueError('Version mismatch')
     runtime = {k: source[k] if k in source else read(k) for k in installer.contents(ROOT)}
     for key, data in source.items():
@@ -103,19 +103,23 @@ def main():
     plugin['scripts/bf.py'] = source['scripts/bf.py']
     plugin['README.md'] = source['README.md']
     plugin['README.en.md'] = source['README.en.md']
+    plugin['README.zh-CN.md'] = source['README.zh-CN.md']
     plugin['docs/distribution.md'] = source['docs/distribution.md']
-    for key in ('docs/images/requirements.png', 'docs/images/requirement-detail.png'):
-        plugin[key] = source[key]
+    page = source['distribution/index.html']
+    for language in ('en', 'zh-CN'):
+        for screen in ('dashboard', 'requests', 'detail'):
+            label = screen + '-' + language
+            key = 'docs/images/' + label + '.png'
+            image = plugin[key] = source[key]
+            if not image.startswith(b'\x89PNG\r\n\x1a\n'):
+                raise ValueError('Invalid screenshot: ' + key)
+            page = page.replace(('@@' + label + '@@').encode(), base64.b64encode(image))
+    if b'@@' in page:
+        raise ValueError('Unresolved offline asset')
     full = dict(plugin)
     for key in ('CHANGELOG.md', 'CONTRIBUTING.md'):
         full[key] = source[key]
-    with tempfile.TemporaryDirectory() as tmp:
-        subprocess.run(['node', 'scripts/screens.mjs', tmp], cwd=ROOT, check=True)
-        page = source['distribution/index.html']
-        for label in ('list', 'graph', 'node'):
-            png = (Path(tmp) / (label + '.png')).read_bytes()
-            page = page.replace(('@@'+label+'@@').encode(), base64.b64encode(png))
-        full['index.html'] = page
+    full['index.html'] = page
     out = ROOT / 'candidates' / version
     if out.resolve() != out:
         raise ValueError('Invalid output directory')

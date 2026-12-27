@@ -168,7 +168,15 @@ async function write(req,env){
   if(archive?.n!==2)return error(409)
  }
  const encoded=JSON.stringify(e.payload,Object.keys(e.payload).sort())
- const insert=env.DB.prepare('INSERT INTO events (owner,device,run,seq,occurred,received,payload) VALUES(?,?,?,?,?,?,?) ON CONFLICT(owner,device,run,seq) DO NOTHING').bind(...pk,e.occurred,Date.now(),encoded)
+ // Check the run's decision in the same write, even for legacy events without a session ID.
+ const closing=e.payload.kind==='stage'&&e.payload.stage===8&&e.payload.state==='completed'
+ const values=closing?`SELECT ?,?,?,?,?,?,? WHERE COALESCE((
+   SELECT json_extract(payload,'$.accepted') FROM events
+   WHERE owner=? AND device=? AND run=? AND seq<? AND json_extract(payload,'$.project')=?
+   AND json_extract(payload,'$.metric')='signoff' ORDER BY seq DESC LIMIT 1
+ ),1)=1`:'VALUES(?,?,?,?,?,?,?)'
+ const insert=env.DB.prepare(`INSERT INTO events (owner,device,run,seq,occurred,received,payload) ${values}
+  ON CONFLICT(owner,device,run,seq) DO NOTHING`).bind(...pk,e.occurred,Date.now(),encoded,...(closing?[...pk,auth.project]:[]))
  const writes=[insert]
  if(e.sessionTitle){
   // Persist scoped and rollback-compatible titles with the accepted event.
@@ -356,8 +364,97 @@ export async function api(req,env,owner){
  const url=new URL(req.url)
  try{
   if(url.pathname==='/v1/events')return req.method==='POST'?await write(req,env):error(405)
+  if(url.pathname==='/mcp')return await boardRpc(req,env.DB,owner)
   if(!owner)return error(401)
   if(req.method!=='GET')return error(405)
   return await read(url,env,owner)
  }catch{return error(503)}
+}
+
+const dashboardTool={
+ name:'buildflow_dashboard',description:'Read-only request history grouped by project and session. Filter by last activity in UTC+8. Includes run counts, the latest 30 returns, inferred links and target Skill versions. 读取本人 BuildFlow 近期需求，用于 Codex 复盘。按项目和会话归并，按北京时间最近活动日筛选。每条返回完整执行数及最近 30 次重开关系，含推断标记和目标技能版本。仅限读取。',
+ annotations:{readOnlyHint:true,destructiveHint:false,idempotentHint:true,openWorldHint:false},
+ inputSchema:{type:'object',additionalProperties:false,properties:{
+  project:{type:'string',pattern:'^[a-zA-Z0-9][a-zA-Z0-9_-]{0,55}$'},
+  recent:{type:'integer',enum:[7,14,30],default:14},page:{type:'integer',minimum:1,maximum:1000000,default:1},
+  pageSize:{type:'integer',minimum:1,maximum:50,default:20}
+ }}
+}
+async function boardRpc(req,db,owner){
+ if(req.method!=='POST')return error(405)
+ const rpc=await req.json().catch(()=>null)
+ const reply=data=>send({jsonrpc:'2.0',id:rpc?.id??null,...data})
+ const invalid=(code,message)=>reply({error:{code,message}})
+ if(!rpc||rpc.jsonrpc!=='2.0'||typeof rpc.method!=='string')return invalid(-32600,'Invalid request')
+ // Sites can provision the static tool schema before attaching a user.
+ // Require a verified identity for every operation outside discovery.
+ if(!owner&&!['server/discover','initialize','notifications/initialized','tools/list'].includes(rpc.method))return error(401)
+ const capabilities={tools:{}}
+ switch(rpc.method){
+  case 'server/discover':return reply({result:{supportedVersions:['2026-07-28'],capabilities}})
+  case 'initialize':return reply({result:{protocolVersion:'2026-07-28',serverInfo:{name:'BuildFlow',version:'1'},capabilities}})
+  case 'notifications/initialized':return new Response(null,{status:202})
+  case 'tools/list':return reply({result:{tools:[dashboardTool]}})
+  case 'tools/call':break
+  default:return invalid(-32601,'Method not found')
+ }
+ const options=rpc.params?.arguments??{}
+ const {project,recent=14,page=1,pageSize=20}=options
+ if(rpc.params?.name!==dashboardTool.name||!only(options,'project recent page pageSize')||
+   project!==undefined&&!id(project)||![7,14,30].includes(recent)||!int(page,1)||page>1000000||!int(pageSize,1)||pageSize>50)
+  return invalid(-32602,'Invalid parameters')
+ if(!db)return invalid(-32603,'Storage unavailable')
+ try{
+  const data=await boardData(db,owner,project,recent,page,pageSize)
+  if(data.pending)return reply({result:{isError:true,content:[{type:'text',text:'Sync in progress. Refresh the dashboard and retry. 需求仍在同步，请刷新看板后重试。'}]}})
+  return reply({result:{content:[{type:'text',text:JSON.stringify(data)}]}})
+ }catch{return reply({result:{isError:true,content:[{type:'text',text:'Requests are temporarily unavailable. Retry later. 暂时无法读取需求，请稍后重试。'}]}})}
+}
+
+// Snapshot the read model in a single SELECT. Retain all attempts for each recently active demand.
+async function boardData(db,owner,project,recent,page,pageSize){
+ const day=86400000,offset=8*3600000,end=(Math.floor((Date.now()+offset)/day)+1)*day-offset
+ const {results}=await db.prepare(`WITH streams AS (
+  SELECT device,substr(run,instr(run,':')+1) rid,json_extract(payload,'$.project') project,count(*) n
+  FROM events WHERE owner=? AND device<>'@project' ${project?"AND json_extract(payload,'$.project')=?":''}
+  GROUP BY device,run,project
+ ), pending AS (
+  SELECT 1 FROM streams s LEFT JOIN requirement_runs r ON r.owner=? AND r.project=s.project AND r.device=s.device AND r.run=s.rid
+  WHERE s.rid<>'@heartbeat' AND r.event_count IS NOT s.n LIMIT 1
+ ), ranked AS (
+  SELECT project,session,stage,state,occurred,count(*) OVER w AS executions,
+   row_number() OVER (PARTITION BY project,session ORDER BY occurred DESC,device,run) AS pos
+  FROM requirement_runs WHERE owner=? AND stage IS NOT NULL AND session IS NOT NULL ${project?'AND project=?':''}
+  WINDOW w AS (PARTITION BY project,session)
+ ), recent AS (
+  SELECT * FROM ranked WHERE pos=1 AND occurred>=? AND occurred<?
+ ), chosen AS (
+  SELECT * FROM recent ORDER BY occurred DESC,project,session LIMIT ? OFFSET ?
+ ), edges AS (
+  SELECT c.project,c.session,n.stage,n.from_stage,n.occurred,n.kind,n.reason,n.inferred,
+   json_extract(e.payload,'$.skillVersion') AS version,
+   count(*) OVER (PARTITION BY c.project,c.session) AS changes,
+   row_number() OVER (PARTITION BY c.project,c.session ORDER BY n.occurred DESC,n.device,n.run,n.seq DESC) AS position
+  FROM chosen c JOIN requirement_runs r ON r.owner=? AND r.project=c.project AND r.session=c.session
+  JOIN node_relations n ON n.owner=r.owner AND n.project=r.project AND n.device=r.device AND n.run=r.run
+  LEFT JOIN events e ON e.owner=n.owner AND e.device=n.device AND e.run IN (n.run,n.project||':'||n.run)
+    AND e.seq=n.seq AND json_extract(e.payload,'$.project')=n.project
+  WHERE n.kind<>'forward'
+ )
+ SELECT EXISTS(SELECT 1 FROM pending) pending,totals.total,c.*,x.stage target,x.from_stage,x.kind,x.reason,x.inferred,x.version,x.occurred changed,x.changes
+ FROM (SELECT count(*) total FROM recent) totals LEFT JOIN chosen c ON true
+ LEFT JOIN edges x ON x.project=c.project AND x.session=c.session AND x.position<=30
+ ORDER BY c.occurred DESC,c.project,c.session,x.position`)
+ .bind(owner,...(project?[project]:[]),owner,owner,...(project?[project]:[]),end-day*recent,end,pageSize,(page-1)*pageSize,owner).all()
+ if(results[0].pending)return {pending:true}
+ const total=results[0].total,groups=new Map()
+ for(const row of results){
+  if(row.session==null)continue
+  const key=JSON.stringify([owner,row.project,row.session])
+  if(!groups.has(key))groups.set(key,{id:(await digest(key)).slice(0,20),stage:row.stage,state:row.state,
+   occurred:row.occurred,executions:row.executions,truncated:row.changes>30,changes:[]})
+  if(row.target!=null)groups.get(key).changes.push({fromStage:row.from_stage,stage:row.target,occurred:row.changed,
+   kind:row.kind,reason:row.reason||'unknown',inferred:Boolean(row.inferred),skillVersion:row.version})
+ }
+ return {total,recent,page,nextPage:page*pageSize<total?page+1:null,items:[...groups.values()]}
 }

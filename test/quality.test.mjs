@@ -93,11 +93,13 @@ test('signoff cannot bypass a rejection, or be added to a closed execution',asyn
  await step(6,'done')
  await write({...mark,accepted:false,score:50})
  await write({...mark,ref:'2'.repeat(32)},3000,409)
+ await write({kind:'stage',stage:8,state:'completed',mode:'standard'},4000,409)
+ await write({kind:'stage',stage:8,state:'completed',mode:'standard',sessionId:undefined},5000,409)
  await step(5,'done',{attempt:2})
  await step(6,'done',{attempt:2})
  await write({...mark,ref:'3'.repeat(32),attempt:2})
  await step(8,'completed')
- await write({...mark,ref:'4'.repeat(32),attempt:2},8000,409)
+ await write({...mark,ref:'4'.repeat(32),attempt:2},10000,409)
 })
 test('project handbook is versioned independently of demand runs',async t=>{
  const DB=database(':memory:'),env={DB,BF_PRIVATE_SITE_HOST:'test.chatgpt.site'}

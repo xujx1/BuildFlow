@@ -1,6 +1,6 @@
 {
   "name": "buildflow",
-  "version": "2.0.0-rc.1",
+  "version": "2.0.0-rc.2",
   "private": true,
   "type": "module",
   "scripts": {
@@ -8,7 +8,7 @@
     "build": "node scripts/build.mjs",
     "start": "node server/local.mjs",
     "db:generate": "drizzle-kit generate",
-    "test:browser": "node test/browser.mjs",
+    "test:browser": "node test/browser.mjs && node test/board-browser.mjs && node test/entry-browser.mjs",
     "release:local": "python3 -B scripts/release.py",
     "test:release": "node scripts/accept.mjs"
   },
@@ -16,6 +16,7 @@
     "drizzle-kit": "0.31.10",
     "drizzle-orm": "0.45.2",
     "esbuild": "0.27.3",
+    "miniflare": "4.20260515.0",
     "playwright-core": "1.65.2",
     "wrangler": "4.92.0"
   },

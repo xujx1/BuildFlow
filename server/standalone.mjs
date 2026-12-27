@@ -1,3 +1,4 @@
+import {catchUp} from './projection.mjs'
 import {database} from './sqlite.mjs'
 import {listen} from './local.mjs'
 import {existsSync,readFileSync,writeFileSync} from 'node:fs'
@@ -34,10 +35,14 @@ if(process.argv[1] && import.meta.url===pathToFileURL(process.argv[1]).href){
   const file=profile+'/port'
   const port=demo||!existsSync(file)?0:Number(readFileSync(file,'utf8'))
   const db=database(demo?':memory:':profile+'/server.sqlite')
-  if(demo)seed(db)
+  if(demo){
+   seed(db)
+   // Finish the sample projection before a client calls the read-only MCP tool.
+   while(!await catchUp(db,'primary')){}
+  }
   const server=await listen(db,port,demo?'':process.env.BF_KEY,[],project)
   const bound=server.address().port
   if(!demo&&!port)writeFileSync(file,String(bound),{flag:'wx',mode:0o600})
-  console.log('http://127.0.0.1:'+bound+'/')
+  console.log('http://127.0.0.1:'+bound+(demo?'/dev':'/'))
  }
 }

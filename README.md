@@ -1,39 +1,33 @@
-# BuildFlow
+# BuildFlow — Turn Codex prompts into tested features.
 
-在 Codex 里开发，在浏览器查看需求从初始化到归档的九个节点。一个 Codex 会话对应一个需求。点进节点查看产物、评审、耗时与历次退回，点击画布空白处返回。只有主动调用 `$buildflow` 才记录任务。
+**English** · [简体中文](README.zh-CN.md) · [Local setup](docs/distribution.md) · [Privacy](SECURITY.md) · [Third-party notices](THIRD_PARTY.md)
 
-[English](README.en.md) · [安装、私有部署与恢复](docs/distribution.md) · [安全](SECURITY.md) · [第三方声明](THIRD_PARTY.md)
+BuildFlow is a local-first delivery workflow for Codex. Start a request with `$buildflow`, approve the requirements and prototype, then follow implementation, tests and release decisions in your browser. Only explicitly requested tasks are tracked.
 
-## 需求列表
+**Why did a completed feature need two rounds of coding?** The integration review failed on the first attempt. The orange line shows the return from verification (S6) to coding (S5). Open either stage to compare the attempts.
 
-每行对应一个 Codex 会话。按项目、节点或状态筛选，就能看到哪些需求在等待确认，哪些还在执行。以下截图来自本机演示，使用合成数据。
+![Reading progress sync went back from verification to coding](docs/images/detail-en.png)
 
-![需求列表中，阅读进度同步已完成，离线地图正在执行，周末提醒等待确认](docs/images/requirements.png)
+## Try it on your Mac
 
-## 需求详情
-
-打开「书架 · 阅读进度同步」，点击「执行顺序」。橙色虚线标出一次从集成验证（S6）回到编码实现（S5）的退回，图下方记录了时间和 AI 评审结论。点击节点可查看每一轮的产物和评分。
-
-![九节点详情图，集成验证因 AI 评审未通过退回编码实现，第二轮完成](docs/images/requirement-detail.png)
-
-## 在 macOS 本机试用
-
-准备 Node.js 24 和 Python 3.9+。在三个 ZIP 和 SHA256SUMS 所在目录执行以下命令。摘要应来自可信交付渠道。
+With Node.js 24 and Python 3.9+ installed, extract the full or plugin archive into an empty directory and run these commands from the extracted BuildFlow folder. **From source**, run `npm ci` in the source root first.
 
 ```sh
-shasum -a 256 -c SHA256SUMS
-unzip BuildFlow-2.0.0-rc.1.zip
-cd BuildFlow
-open index.html
 python3 scripts/bf.py doctor
 python3 scripts/bf.py demo
 ```
 
-打开终端打印的本机地址，即可操作图中的示例。示例使用内存数据库，按 Ctrl+C 清空。无需安装依赖或连接云服务。只有完整版包含图文快速开始页。插件包也可以直接运行 demo。各包请解压到不同空目录。
+Open the printed loopback URL. The three sample requests live in memory until you press Ctrl+C. The packaged demo works offline without an account, an API key or a browser extension. All screenshots use synthetic data.
 
-## 用自己的项目
+1. Select **S5 · Coding** under **Reopened stages**. One request matches.
+2. Open **Bookshelf · Reading progress sync**, then **Execution order** to see the return above.
+3. Select **Back to requests** and clear the S5 filter to see all three requests.
 
-在完整包或插件包的 BuildFlow 目录执行以下命令。请保留这个目录。
+![Dashboard with three requests and one reopened stage](docs/images/dashboard-en.png)
+
+## Bring a request to Codex
+
+From the extracted full or plugin folder, install the local plugin. Keep that folder in place. For source builds, generate the archives first using the steps below.
 
 ```sh
 codex plugin marketplace add .
@@ -41,15 +35,27 @@ codex plugin add buildflow@buildflow-labs
 codex plugin list
 ```
 
-打开一个新的 Codex 本地会话，选择自己的空项目，输入以下请求。
+Start a fresh local Codex thread in a trusted project and try this prompt.
 
-> $buildflow 请用 C 端标准流程，在 Reading 项目开发阅读清单，先给我看需求与原型。
+> $buildflow Add reading progress sync to my reading app. Show me the requirements and a clickable prototype before implementation.
 
-运行需要支持本地插件、独立子 Agent 和会话标识的 Codex 环境。生成原型预览还需 Chrome。示例和本地面板可离线运行，Codex 本身按你的账号与网络设置工作。未配置飞书和 Langfuse 时使用本地材料和随包标准，不会出现远程原文或 Trace 链接。禁用和卸载步骤见安装指南。
+The standard workflow covers setup, requirements, prototype, technical design, test planning, coding, verification, release and knowledge capture. Coding includes a real build, related integration checks and retesting after fixes. The local plugin records a local delivery decision. Private deployment requires separate configuration and authorization.
 
-## 从源码构建
+![Requests at three different stages of delivery](docs/images/requests-en.png)
 
-源码包和源码工作区先执行以下命令。仓库市场入口由打包步骤生成，安装时请使用上面的解压目录。
+The plugin needs a compatible Codex environment with thread identity and independent agents. Chrome is required for prototype capture. Codex account and network requirements still apply. The UI defaults to English. Select 简体中文 to switch. The underlying workflow templates include Chinese instructions. Your own content stays in its original language.
+
+## Review recurring problems
+
+Connect the [read-only dashboard MCP tool](docs/distribution.md) to your own client. In Codex, try this question.
+
+> Which stages did requests return to over the last 14 days? Count distinct requests and total returns separately. Flag inferred paths. Suggest one Skill improvement with a regression test.
+
+BuildFlow supplies the records. Codex analyzes them. You choose whether to change a Skill. Local mode saves a project handbook. Publishing knowledge to external services needs separate configuration.
+
+## Build the private release candidate
+
+Use a trusted macOS checkout with npm access or a populated cache, Chrome and a Codex CLI that supports local plugins.
 
 ```sh
 npm ci
@@ -59,8 +65,10 @@ node test/d1.mjs
 npm run test:browser
 npm run release:local
 npm run test:release
+cd candidates/2.0.0-rc.2
+shasum -a 256 -c SHA256SUMS
 ```
 
-需要 npm 网络或缓存、Chrome 和支持 plugin 命令的 Codex CLI。发行文件写入 `candidates/2.0.0-rc.1`。清单见 `distribution/source-files.txt`。CI 模板只供维护者审阅，未自动发布。
+The full archive includes an offline illustrated guide. Extract the full, plugin and source ZIPs separately. Compare checksums from a trusted channel. This candidate is for private testing. No public registry or hosted service is required for the packaged demo.
 
-MIT © 2026 BuildFlow contributors。本候选版仅作私有验收，未提交官方目录。
+[MIT](LICENSE) © 2026 BuildFlow contributors.
