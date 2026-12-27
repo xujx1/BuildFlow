@@ -2,35 +2,56 @@
 
 **English** · [简体中文](README.zh-CN.md)
 
+**[Download the full package for macOS](https://github.com/xujx1/BuildFlow/releases/download/v2.0.0-rc.2/BuildFlow-2.0.0-rc.2.zip)** · [2.0.0-rc.2 pre-release notes](https://github.com/xujx1/BuildFlow/releases/tag/v2.0.0-rc.2) · [SHA-256 checksums](https://github.com/xujx1/BuildFlow/releases/download/v2.0.0-rc.2/SHA256SUMS)
+
 Follow a request from the first prompt to a tested change. BuildFlow runs on your Mac and tracks only tasks you start with `$buildflow`.
 
 1. **Agree on the request.** Review the requirements and try a clickable prototype before implementation.
 2. **Check the change.** Follow the build, tests and independent reviews across nine stages. Open a return arrow to see what failed and what passed on the next attempt.
 3. **Learn from repeated work.** Ask Codex to compare recent requests through the read-only MCP tool. Decide which Skill to improve and which regression test to add.
 
-[Quick start](#quick-start) · [Workflow](#workflow) · [Local plugin](#bring-a-request-to-codex) · [Contributing](CONTRIBUTING.md) · [Security](SECURITY.md) · [MIT](LICENSE) · [2.0.0-rc.2](CHANGELOG.md)
-
-**Why did a completed feature need two rounds of coding?** The integration review failed on the first attempt. The orange line shows the return from verification (S6) to coding (S5). Open either stage to compare the attempts.
-
-![Reading progress sync went back from verification to coding](docs/images/detail-en.png)
+[Quick start](#quick-start) · [Install the Codex plugin](#bring-a-request-to-codex) · [Workflow](#workflow) · [Contributing](CONTRIBUTING.md) · [Security](SECURITY.md) · [MIT](LICENSE)
 
 ## Quick start
 
-On macOS, install Git, Node.js 24 and Python 3.9 or later. The demo uses three synthetic requests. It needs no Codex login or API key.
+1. Download the [full package](https://github.com/xujx1/BuildFlow/releases/download/v2.0.0-rc.2/BuildFlow-2.0.0-rc.2.zip) and double-click the ZIP to extract it. Move the `BuildFlow` folder to a location you can keep. Use a fresh directory for each upgrade.
+2. Open `BuildFlow/index.html` for the offline illustrated guide. The ZIP includes the demo and Codex plugin. You can skip Git, npm and the build step.
+3. To try the dashboard, install **Node.js 24** and **Python 3.9 or later**. In Terminal, type `cd` followed by a space, drag the extracted `BuildFlow` folder into the window and press Return. Then run these commands.
 
 ```sh
-git clone https://github.com/xujx1/BuildFlow.git
-cd BuildFlow
-npm ci
 python3 scripts/bf.py doctor
 python3 scripts/bf.py demo
 ```
 
-Open the printed loopback URL. The three sample requests live in memory until you press Ctrl+C. The packaged demo works offline without an account, an API key or a browser extension. All screenshots use synthetic data.
+The first command should print `SQLite ready`. Open the local URL printed by the second command. The offline demo includes three sample requests and needs no Codex login or API key. [Explore a reopened request](#explore-the-demo), then press Ctrl+C to stop the demo and clear its data.
 
-1. Select **S5 · Coding** under **Reopened stages**. One request matches.
-2. Open **Bookshelf · Reading progress sync**, then **Execution order** to see the return above.
-3. Select **Back to requests** and clear the S5 filter to see all three requests.
+## Bring a request to Codex
+
+**The full package includes the plugin.** If the demo is still running, stop it with Ctrl+C. Stay in the same `BuildFlow` directory. If you only want the plugin, download the [plugin ZIP](https://github.com/xujx1/BuildFlow/releases/download/v2.0.0-rc.2/BuildFlow-2.0.0-rc.2-plugin.zip), extract it and open Terminal in its `BuildFlow` directory. Choose one package and keep the folder in place after installation.
+
+Use a Codex CLI that supports local plugins, Node.js 24 and Python 3.9 or later. Prototype capture also requires Chrome.
+
+```sh
+codex plugin marketplace add .
+codex plugin add buildflow@buildflow-labs
+codex plugin list
+```
+
+Check that `codex plugin list` shows `buildflow@buildflow-labs` as `installed, enabled`. Start a fresh local Codex thread in a trusted project and try this prompt.
+
+> $buildflow Add reading progress sync to my reading app. Show me the requirements and a clickable prototype before implementation.
+
+Coding includes a real build, related integration checks and retesting after fixes. The local plugin records a local delivery decision. Private deployment requires separate configuration and authorization.
+
+Codex must support thread identity and independent agents. Its account and network requirements still apply. The UI defaults to English. Select 简体中文 to switch. The workflow templates include Chinese instructions. Your own content stays in its original language.
+
+## Explore the demo
+
+On the demo dashboard, select **S5 · Coding** under **Reopened stages**, then open **Bookshelf · Reading progress sync** and select **Execution order**. Select **Back to requests** and clear the S5 filter to see all three requests again.
+
+**Why did a completed feature need two rounds of coding?** The integration review failed on the first attempt. The orange line shows the return from verification (S6) to coding (S5). Open either stage to compare the attempts.
+
+![Reading progress sync went back from verification to coding](docs/images/detail-en.png)
 
 ![Dashboard with three requests and one reopened stage](docs/images/dashboard-en.png)
 
@@ -49,28 +70,7 @@ flowchart TD
     H --> I["S8 · Knowledge capture"]
 ```
 
-## Bring a request to Codex
-
-After the demo, stop the server with Ctrl+C. Run these commands from the source root with a compatible Codex CLI and Chrome installed. Extract the plugin into a fresh directory and keep it in place.
-
-```sh
-npm run release:local
-unzip candidates/2.0.0-rc.2/BuildFlow-2.0.0-rc.2-plugin.zip -d candidates/local-plugin
-cd candidates/local-plugin/BuildFlow
-codex plugin marketplace add .
-codex plugin add buildflow@buildflow-labs
-codex plugin list
-```
-
-Start a fresh local Codex thread in a trusted project and try this prompt.
-
-> $buildflow Add reading progress sync to my reading app. Show me the requirements and a clickable prototype before implementation.
-
-The standard workflow covers setup, requirements, prototype, technical design, test planning, coding, verification, release and knowledge capture. Coding includes a real build, related integration checks and retesting after fixes. The local plugin records a local delivery decision. Private deployment requires separate configuration and authorization.
-
 ![Requests at three different stages of delivery](docs/images/requests-en.png)
-
-The plugin needs a compatible Codex environment with thread identity and independent agents. Chrome is required for prototype capture. Codex account and network requirements still apply. The UI defaults to English. Select 简体中文 to switch. The underlying workflow templates include Chinese instructions. Your own content stays in its original language.
 
 ## Review recurring problems
 
@@ -80,11 +80,14 @@ Connect the [read-only dashboard MCP tool](docs/distribution.md) to your own cli
 
 BuildFlow supplies the records. Codex analyzes them. You choose whether to change a Skill. Local mode saves a project handbook. Publishing knowledge to external services needs separate configuration.
 
-## Build and verify from source
+<details>
+<summary>For contributors · Build and verify from source</summary>
 
-Start in the source root. Use a trusted macOS checkout with npm access or a populated cache, Chrome and a Codex CLI that supports local plugins.
+Use these steps for development on macOS. You need Git, Node.js 24, Python 3.9 or later, Chrome, a Codex CLI that supports local plugins and npm access or a populated cache.
 
 ```sh
+git clone https://github.com/xujx1/BuildFlow.git
+cd BuildFlow
 npm ci
 npm test
 npm run build
@@ -96,7 +99,7 @@ cd candidates/2.0.0-rc.2
 shasum -a 256 -c SHA256SUMS
 ```
 
-The full archive includes an offline illustrated guide. Extract the full, plugin and source ZIPs separately. Compare checksums from a trusted channel. The source is open under MIT. The packaged demo works offline. Hosting and external integrations are optional.
+</details>
 
 [Setup and removal](docs/distribution.md) · [Third-party notices](THIRD_PARTY.md)
 
